@@ -422,7 +422,7 @@ export function EntryEditor({
           )}
           {(selectedPlan || entry?.planned) && (
             <p className="entry-hint">
-              本期计划收入已计入常规预算。保存会更新该期流水，实际差额可在设置中调整当月预算。
+              这笔金额在账单日期释放为当月常规预算。保存会更新同一期流水，并按新金额和日期重算预算。
             </p>
           )}
           <label className="entry-field">

@@ -50,8 +50,11 @@ function Trend({ book, date }: { book: Ledger; date: string }) {
       </div>
       <dl className="chart-totals">
         <div>
-          <dt>累计支出</dt>
-          <dd>¥{formatMoney(last.spent)}</dd>
+          <dt>累计净支出</dt>
+          <dd>
+            {last.netSpent < 0 ? '−¥' : '¥'}
+            {formatMoney(Math.abs(last.netSpent))}
+          </dd>
         </div>
         <div>
           <dt>参考累计预算</dt>
@@ -102,7 +105,7 @@ function Trend({ book, date }: { book: Ledger; date: string }) {
           </div>
         </div>
       </div>
-      <p className="chart-note">按日累计预算减支出，不含额外收入、退款和结转。</p>
+      <p className="chart-note">按日累计的生效预算减净支出，退款抵减支出。</p>
     </section>
   )
 }
@@ -208,11 +211,11 @@ export function Dashboard({
           </div>
           <dl>
             {[
-              ['月度常规预算', m.base],
+              ['已生效月预算', m.base],
               ['期初结转', m.carry],
               ['额外收入', m.extraIncome],
-              ['本月退款', m.refunds],
-              ['实际收入合计', m.actualIncome],
+              ['本月退款（已抵支出）', m.refunds],
+              ['收入流水合计', m.actualIncome],
             ].map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>

@@ -1,20 +1,35 @@
-import { addMonths, daysInMonth, validDate } from './calendar'
-import { activeRules, dueEntries } from './recurrence'
+import { daysInMonth, validDate } from './calendar'
+import { dueEntries } from './recurrence'
 import type { Entry, Ledger, Rule } from './model'
 
-export function monthBase(ledger: Ledger, month: string): number {
+/** A rule schedules a release. Only its dated ledger entry contributes to the budget. */
+export function monthBase(ledger: Ledger, month: string, asOf: string): number {
   const config = ledger.configs.find((item) => item.id === 'budget' && !item.deleted)
   if (!config || month < config.startMonth) return 0
-  const planned = activeRules(ledger, month).reduce((sum, r) => sum + (r.planned ? r.amount : 0), 0)
   const adjustment = ledger.adjustments.find((item) => !item.deleted && item.month === month)
-  return planned + (adjustment?.amount ?? 0)
+  let base = adjustment?.amount ?? 0
+  for (const entry of ledger.entries) {
+    if (
+      entry.type === 'income' &&
+      entry.planned &&
+      !entry.deleted &&
+      entry.date.startsWith(month) &&
+      entry.date <= asOf
+    )
+      base += entry.amount
+  }
+  return base
 }
 
-/** A planned income occurrence documents receipt. It does not increase the budget again. */
-function budgetEffect(entry: Entry): number {
-  if (entry.type === 'expense') return -entry.amount
-  if (entry.type === 'income' && entry.planned) return 0
-  return entry.amount
+function netExpense(entry: Entry): number {
+  if (entry.type === 'expense') return entry.amount
+  if (entry.type === 'refund') return -entry.amount
+  return 0
+}
+
+function accruedBudget(base: number, day: number, days: number) {
+  // Keep fractional fen and avoid overflowing a safe integer by multiplying the full base by day.
+  return Math.trunc(base / days) * day + ((base % days) * day) / days
 }
 
 export interface BudgetMetrics {
@@ -25,6 +40,7 @@ export interface BudgetMetrics {
   remaining: number
   dailySuggested: number
   spent: number
+  netSpent: number
   extraIncome: number
   refunds: number
   actualIncome: number
@@ -39,43 +55,54 @@ export function budgetAt(ledger: Ledger, date: string): BudgetMetrics {
   const day = Number(date.slice(8))
   const days = daysInMonth(month)
   const config = ledger.configs.find((item) => item.id === 'budget' && !item.deleted)
-  const base = monthBase(ledger, month)
+  const base = monthBase(ledger, month, date)
   const started = config !== undefined && month >= config.startMonth
   let carry = started ? config.openingBalance : 0
-  let spent = 0,
+  let netSpent = 0,
     extraIncome = 0,
     refunds = 0,
     actualIncome = 0,
     todayNet = 0
   if (started) {
-    for (let past = config.startMonth; past < month; past = addMonths(past, 1)) {
-      carry += monthBase(ledger, past)
+    for (const adjustment of ledger.adjustments) {
+      if (
+        !adjustment.deleted &&
+        adjustment.month >= config.startMonth &&
+        adjustment.month < month
+      ) {
+        carry += adjustment.amount
+      }
     }
     for (const entry of ledger.entries) {
       if (entry.deleted || entry.date > date || entry.date.slice(0, 7) < config.startMonth) continue
+      const expense = netExpense(entry)
       if (entry.date.slice(0, 7) < month) {
-        carry += budgetEffect(entry)
+        // Past months are settled: released income and extra income both carry exactly once.
+        carry += entry.type === 'income' ? entry.amount : -expense
         continue
       }
-      if (entry.type === 'expense') spent += entry.amount
+      netSpent += expense
       if (entry.type === 'refund') refunds += entry.amount
       if (entry.type === 'income') {
         actualIncome += entry.amount
         if (!entry.planned) extraIncome += entry.amount
       }
-      if (entry.date === date) todayNet += budgetEffect(entry)
+      if (entry.date === date) {
+        todayNet += entry.type === 'income' && !entry.planned ? entry.amount : -expense
+      }
     }
   }
-  const net = extraIncome + refunds - spent
+  const net = extraIncome - netSpent
   const remaining = carry + base + net
   return {
     base,
     dailyBase: base / days,
     todayRemaining: base / days + todayNet,
-    available: carry + net + (day * base) / days,
+    available: carry + net + accruedBudget(base, day, days),
     remaining,
     dailySuggested: remaining / (days - day + 1),
-    spent,
+    spent: netSpent + refunds,
+    netSpent,
     extraIncome,
     refunds,
     actualIncome,
@@ -89,31 +116,24 @@ export function trendFor(ledger: Ledger, date: string) {
   if (!validDate(date)) throw new RangeError('日期无效')
   const month = date.slice(0, 7)
   const days = daysInMonth(month)
-  const base = monthBase(ledger, month)
+  // Use the budget released at the cutoff for every point in this month's reference curve.
+  const base = monthBase(ledger, month, date)
   const start = ledger.configs.find((item) => item.id === 'budget' && !item.deleted)?.startMonth
   const daily = Array<number>(Number(date.slice(8))).fill(0)
   if (start && month >= start) {
     for (const entry of ledger.entries) {
-      if (
-        entry.type === 'expense' &&
-        !entry.deleted &&
-        entry.date.startsWith(month) &&
-        entry.date <= date
-      ) {
-        daily[Number(entry.date.slice(8)) - 1] += entry.amount
+      if (!entry.deleted && entry.date.startsWith(month) && entry.date <= date) {
+        daily[Number(entry.date.slice(8)) - 1] += netExpense(entry)
       }
     }
   }
 
-  // Keep the remainder to avoid rounding the daily budget or multiplying a large base by 31.
-  const wholeFenPerDay = Math.trunc(base / days)
-  const remainder = base % days
-  let spent = 0
+  let netSpent = 0
   return daily.map((expense, index) => {
     const day = index + 1
-    const reference = wholeFenPerDay * day + (remainder * day) / days
-    spent += expense
-    return { day, spent, reference, surplus: reference - spent }
+    const reference = accruedBudget(base, day, days)
+    netSpent += expense
+    return { day, netSpent, reference, surplus: reference - netSpent }
   })
 }
 

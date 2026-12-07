@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { emptyLedger, entity, ruleRevisionId, type Entry, type Ledger } from '../src/domain'
+import {
+  emptyLedger,
+  entity,
+  periodId,
+  ruleRevisionId,
+  type Entry,
+  type Ledger,
+  type Rule,
+} from '../src/domain'
 
 const instant = new Date('2026-12-10T04:00:00.000Z')
 const note = '午餐 · 三人 AA'
@@ -154,7 +162,7 @@ test('预算、预览取消、AA、退款、筛选、编辑删除、周期补齐
   }
 })
 
-test('计划到账替换、单月差额、未来规则修订及标签重命名', async ({ page }) => {
+test('计划收入替换的预览与保存、单月调整、未来规则修订及标签重命名', async ({ page }) => {
   await open(page)
   await setup(page)
   const dialog = await startEntry(page)
@@ -162,12 +170,14 @@ test('计划到账替换、单月差额、未来规则修订及标签重命名',
   await dialog.getByLabel('收入来源').selectOption({ index: 1 })
   await dialog.getByLabel('金额', { exact: true }).fill('3050')
   await dialog.getByRole('button', { name: '日常消费', exact: true }).click()
+  await expect(dialog.locator('.entry-preview strong')).toHaveText(['¥983.87', '¥138.64'])
   await btn(page, '保存账单').click()
-  await expect(page.locator('.hero-num')).toContainText('1,000.00')
+  await expect(page.locator('.hero-num')).toContainText('983.87')
+  await expect(page.locator('.suggest-num')).toContainText('138.64')
   await navigate(page, '应用设置')
   await page.getByLabel('调整额（元，可为负）').fill('-50')
   await btn(page, '保存调整').click()
-  await expect(page.getByText('当前月预算 ¥3,050.00')).toBeVisible()
+  await expect(page.getByText('当前月预算 ¥3,000.00')).toBeVisible()
   await btn(page, '调整常规收入').click()
   await expect(page.getByLabel('生效月份')).toHaveValue('2026-12')
   await page.getByLabel('生效月份').fill('2027-01')
@@ -184,10 +194,10 @@ test('计划到账替换、单月差额、未来规则修订及标签重命名',
   await expect(page.locator('.entry-row')).toHaveCount(1)
   await expect(page.locator('.entry-row')).toContainText('3,050.00')
   await navigate(page, '预算概览')
-  await expect(page.locator('.hero-num')).toContainText('983.87')
+  await expect(page.locator('.hero-num')).toContainText('967.74')
 })
 
-test('默认常规收入本月可改，删除规则保留历史流水和以前月份预算', async ({ page }) => {
+test('本月规则可改，修改及删除规则均保留已释放的两个月预算', async ({ page }) => {
   await open(page)
   await setup(page, '2026-11')
   await navigate(page, '应用设置')
@@ -195,7 +205,8 @@ test('默认常规收入本月可改，删除规则保留历史流水和以前�
   await expect(page.getByLabel('生效月份')).toHaveValue('2026-12')
   await page.getByLabel('每期金额（元）').fill('1550')
   await btn(page, '保存规则').click()
-  await expect(page.getByText('当前月预算 ¥1,550.00')).toBeVisible()
+  await expect(page.locator('.rule-line')).toContainText('1,550.00')
+  await expect(page.getByText('当前月预算 ¥3,100.00')).toBeVisible()
   const remove = btn(page, '删除规则：常规收入')
   page.once('dialog', (dialog) => dialog.dismiss())
   await remove.click()
@@ -203,14 +214,104 @@ test('默认常规收入本月可改，删除规则保留历史流水和以前�
   page.once('dialog', (dialog) => dialog.accept())
   await remove.click()
   await expect(page.getByText('还没有周期规则。')).toBeVisible()
-  await expect(page.getByText('当前月预算 ¥0.00')).toBeVisible()
+  await expect(page.getByText('当前月预算 ¥3,100.00')).toBeVisible()
   await page.reload()
   await expect(page.getByText('还没有周期规则。')).toBeVisible()
   await navigate(page, '历史账单')
   await expect(page.locator('.entry-row')).toHaveCount(1)
   await expect(page.locator('.entry-row')).toContainText('3,100.00')
   await navigate(page, '预算概览')
-  await expect(page.locator('.hero-num')).toContainText('3,100.00')
+  await expect(page.locator('.hero-num')).toContainText('4,100.00')
+})
+
+test('从既有账本启动，月末释放预算，删除该期流水后重启仍生效', async ({ page }) => {
+  const month = '2026-12'
+  const stamp = '2026-12-01T00:00:00.000Z'
+  const salary: Rule = {
+    ...entity(ruleRevisionId('salary', month), stamp),
+    ruleId: 'salary',
+    effectiveMonth: month,
+    enabled: true,
+    planned: true,
+    type: 'income',
+    amount: 200000,
+    day: 1,
+    note: '已有常规收入',
+    tagIds: [],
+  }
+  const book: Ledger = {
+    ...emptyLedger(),
+    configs: [{ ...entity('budget', stamp), startMonth: month, openingBalance: 0 }],
+    rules: [
+      salary,
+      {
+        ...salary,
+        id: ruleRevisionId('subsidy', month),
+        ruleId: 'subsidy',
+        amount: 50000,
+        day: 'last',
+        note: '月末补贴',
+      },
+    ],
+    entries: [
+      {
+        ...entity(periodId('salary', month), stamp),
+        type: 'income',
+        planned: true,
+        amount: 200000,
+        date: '2026-12-01',
+        ruleId: 'salary',
+        period: month,
+        note: '已有常规收入',
+        tagIds: [],
+      },
+    ],
+  }
+  // Put a pre-existing schemaVersion 1 ledger in this isolated browser profile.
+  await open(page)
+  await page.goto('icon-192.png')
+  await page.evaluate(
+    (ledger) =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('cn.daily-budget.pwa.ledger')
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('book', 'readwrite')
+          tx.objectStore('book').put(ledger, 'main')
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onabort = () => {
+            db.close()
+            reject(tx.error)
+          }
+        }
+      }),
+    book,
+  )
+  await page.clock.setFixedTime(new Date('2026-12-30T04:00:00Z'))
+  await page.goto('./')
+  await expect(page.locator('.metric-grid > div').first()).toContainText('64.52')
+  await expect(page.locator('.hero-num')).toContainText('1,935.48')
+  await expect(page.locator('.suggest-num')).toContainText('1,000.00')
+  await expect(page.locator('.chart-totals dd')).toHaveText(['¥0.00', '¥1,935.48'])
+  await page.clock.setFixedTime(new Date('2026-12-31T04:00:00Z'))
+  await page.reload()
+  await expect(page.locator('.metric-grid > div').first()).toContainText('80.65')
+  await expect(page.locator('.surplus-amount')).toHaveText('+¥2,500.00')
+  await navigate(page, '历史账单')
+  await expect(page.locator('.entry-row')).toHaveCount(2)
+  await page.locator('.entry-row').filter({ hasText: '月末补贴' }).click()
+  await btn(page, '删除账单').click()
+  await btn(page, '确认删除').click()
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+  await page.reload()
+  await expect(page.locator('.entry-row')).toHaveCount(1)
+  await navigate(page, '预算概览')
+  await expect(page.locator('.hero-num')).toContainText('2,000.00')
+  await expect(page.locator('.surplus-amount')).toHaveText('+¥2,000.00')
 })
 
 test('前台跨午夜进入新月份并生成当期，不需刷新或联网', async ({ page, context }) => {
@@ -360,14 +461,15 @@ test('累计消费盈余的金额、曲线末端与零参考线使用同一口�
   await open(page)
   const chart = page.locator('.trend')
   async function check(
-    spent: string,
+    netSpent: string,
     reference: string,
     surplus: string,
     day: number,
     days: number,
   ) {
     await expect(chart.locator('.surplus-amount')).toHaveText(surplus)
-    await expect(chart.locator('.chart-totals dd')).toHaveText([spent, reference])
+    await expect(chart.locator('.chart-totals dt').first()).toHaveText('累计净支出')
+    await expect(chart.locator('.chart-totals dd')).toHaveText([netSpent, reference])
     await expect(chart.locator('circle title')).toContainText(surplus)
     // SVG geometry can settle one paint after React updates the labels.
     await expect(async () => {
@@ -402,15 +504,17 @@ test('累计消费盈余的金额、曲线末端与零参考线使用同一口�
   await setup(page, '2026-11') // December has a 3,100 yuan carry from November
   await check('¥0.00', '¥1,000.00', '+¥1,000.00', 10, 31)
   await quickEntry(page, '1200', '消费')
+  await check('¥1,200.00', '¥1,000.00', '−¥200.00', 10, 31)
   await quickEntry(page, '40000', '退款', true)
+  await check('−¥38,800.00', '¥1,000.00', '+¥39,800.00', 10, 31)
   const form = await startEntry(page)
   await form.getByRole('button', { name: '收入', exact: true }).click()
   await form.getByLabel('金额', { exact: true }).fill('50000')
   await btn(page, '保存账单').click()
   await expect(page.locator('.metric-grid > div').last()).toHaveText('额外收入¥50,000.00')
-  await check('¥1,200.00', '¥1,000.00', '−¥200.00', 10, 31)
+  await check('−¥38,800.00', '¥1,000.00', '+¥39,800.00', 10, 31)
   await quickEntry(page, '12345678.90', '大额消费')
-  await check('¥12,346,878.90', '¥1,000.00', '−¥12,345,878.90', 10, 31)
+  await check('¥12,306,878.90', '¥1,000.00', '−¥12,305,878.90', 10, 31)
   await page.getByLabel('查看月份').fill('2026-11')
   await check('¥0.00', '¥3,100.00', '+¥3,100.00', 30, 30)
 })
@@ -489,7 +593,7 @@ for (const mobile of [true, false]) {
         await navigate(page, '预算概览')
         await expect(page.getByText('本月暂无流水')).toHaveCount(0)
         await capture(page, id + '-home')
-        await expect(page.locator('.surplus-amount')).toHaveText('+¥479.94')
+        await expect(page.locator('.surplus-amount')).toHaveText('+¥525.94')
         if (mobile) {
           const chart = (await page.locator('.trend').boundingBox())!
           const navigation = (await page.locator('.mobile-nav').boundingBox())!

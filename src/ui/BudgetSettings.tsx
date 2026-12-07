@@ -158,7 +158,7 @@ function ConfigForm({ book, today, save, notify }: SettingsProps) {
               />
             </label>
             <label>
-              收入到账日
+              预算释放日
               <DaySelect value={day} change={setDay} />
             </label>
           </>
@@ -285,7 +285,7 @@ function RuleForm({
           />
         </label>
         <label>
-          执行日
+          {kind === 'plan' ? '预算释放日' : '执行日'}
           <DaySelect value={day} change={setDay} />
         </label>
         <label>
@@ -311,9 +311,7 @@ function RuleForm({
           </label>
         )}
       </div>
-      {rule && (
-        <p>从所选月份起应用。常规收入会重算该月预算；已生成的流水可在历史账单中单独修改。</p>
-      )}
+      {rule && <p>规则从所选月份起用于生成新流水。要修改已生成的这一期，请在历史账单中编辑。</p>}
       <button disabled={busy} className="primary">
         保存规则
       </button>
@@ -362,7 +360,7 @@ function AdjustmentForm({ book, today, save, notify }: SettingsProps) {
   return (
     <form className="panel settings-block" onSubmit={submit}>
       <h2>单月预算调整</h2>
-      <p>填写相对常规计划的增减额。实际到账与计划有差额时，可在这里修正当月预算。</p>
+      <p>调整额直接加到所选月份的已释放预算。修改某一期的释放金额，请编辑该笔常规收入流水。</p>
       <div className="fields">
         <label>
           调整月份
@@ -386,7 +384,10 @@ function AdjustmentForm({ book, today, save, notify }: SettingsProps) {
       </div>
       <div className="form-actions">
         <button className="secondary">保存调整</button>
-        <small>当前月预算 ¥{validMonth(month) ? formatMoney(monthBase(book, month)) : '—'}</small>
+        <small>
+          {month === today.slice(0, 7) ? '当前月预算' : '所选月预算'} ¥
+          {validMonth(month) ? formatMoney(monthBase(book, month, today)) : '—'}
+        </small>
       </div>
     </form>
   )
@@ -405,7 +406,7 @@ export function BudgetSettings(props: SettingsProps) {
     const month = props.today.slice(0, 7)
     if (
       !window.confirm(
-        `删除“${rule.note || '周期规则'}”？从 ${month} 起取消这项规则及后续安排，本月预算将按剩余计划计算。以前月份的预算和已生成的流水会保留。`,
+        `删除“${rule.note || '周期规则'}”？从 ${month} 起取消尚未生成的期次，已生成的流水继续按其日期计入账本。`,
       )
     )
       return
@@ -430,7 +431,9 @@ export function BudgetSettings(props: SettingsProps) {
                 新增规则
               </button>
             </div>
-            <p>常规收入从月初计入预算，到期生成收入流水。周期支出和额外收入仅在到期时计入。</p>
+            <p>
+              常规收入在释放日生成流水，按该笔金额增加当月预算。周期支出和额外收入也在各自的执行日记账。
+            </p>
             {latest.length === 0 && <p className="muted">还没有周期规则。</p>}
             {latest.map((r) => (
               <div className="rule-line" key={r.ruleId}>
