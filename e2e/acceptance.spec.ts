@@ -262,6 +262,7 @@ test('删除规则后仍可追溯月初收入，直接设定月预算并保留�
   await page.getByLabel('每期金额（元）').fill('500')
   await page.getByLabel('每月执行日').selectOption('last')
   await btn(page, '保存规则').click()
+  await expect(page.locator('.rule-line')).toContainText('2026-12 起 · 每月最后一日')
   await expect(target).toHaveValue('2000.00')
   await page.clock.setFixedTime(new Date('2026-12-31T04:00:00Z'))
   await page.reload()
