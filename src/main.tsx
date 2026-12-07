@@ -264,6 +264,7 @@ function App() {
             <History book={book} month={month} onEdit={setEditor} />
           ) : (
             <Settings
+              onEdit={setEditor}
               book={book}
               today={today}
               save={save}

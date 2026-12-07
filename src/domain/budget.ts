@@ -3,22 +3,24 @@ import { dueEntries } from './recurrence'
 import type { Entry, Ledger, Rule } from './model'
 
 /** A rule schedules a release. Only its dated ledger entry contributes to the budget. */
-export function monthBase(ledger: Ledger, month: string, asOf: string): number {
+export function monthBudgetParts(ledger: Ledger, month: string, asOf: string) {
   const config = ledger.configs.find((item) => item.id === 'budget' && !item.deleted)
-  if (!config || month < config.startMonth) return 0
-  const adjustment = ledger.adjustments.find((item) => !item.deleted && item.month === month)
-  let base = adjustment?.amount ?? 0
-  for (const entry of ledger.entries) {
-    if (
-      entry.type === 'income' &&
-      entry.planned &&
-      !entry.deleted &&
-      entry.date.startsWith(month) &&
-      entry.date <= asOf
-    )
-      base += entry.amount
-  }
-  return base
+  const started = config && month >= config.startMonth
+  const entries = started
+    ? ledger.entries.filter((entry) =>
+        entry.type === 'income' && entry.planned && !entry.deleted &&
+        entry.date.startsWith(month) && entry.date <= asOf
+      )
+    : []
+  const released = entries.reduce((sum, entry) => sum + entry.amount, 0)
+  const adjustment = started
+    ? (ledger.adjustments.find((item) => !item.deleted && item.month === month)?.amount ?? 0)
+    : 0
+  return { entries, released, adjustment, base: released + adjustment }
+}
+
+export function monthBase(ledger: Ledger, month: string, asOf: string): number {
+  return monthBudgetParts(ledger, month, asOf).base
 }
 
 function netExpense(entry: Entry): number {

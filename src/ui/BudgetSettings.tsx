@@ -6,16 +6,17 @@ import {
   deletedSeries,
   entity,
   formatMoney,
-  monthBase,
+  monthBudgetParts,
   nextTimestamp,
   parseMoney,
   ruleRevisionId,
   validMonth,
   type Ledger,
+  type Entry,
   type Rule,
   type Entity,
 } from '../domain'
-import { Money } from './common'
+import { EntryRow, Money } from './common'
 
 export type Mutate = (fn: (current: Ledger) => Ledger) => Promise<unknown>
 export type SettingsProps = {
@@ -23,6 +24,7 @@ export type SettingsProps = {
   today: string
   save: Mutate
   notify: (message: string) => void
+  onEdit: (entry: Entry) => void
 }
 function replace<T extends Entity>(all: T[], row: T) {
   return [...all.filter((r) => r.id !== row.id), row]
@@ -125,7 +127,10 @@ function ConfigForm({ book, today, save, notify }: SettingsProps) {
           {config ? '预算起点' : '设置第一个预算'}
         </h2>
       </div>
-      <p>从起始月份的第一天计算，月底的盈余或超支自动结转。</p>
+      <p>
+        期初结转是起始月开始时的余额，只影响可消费额度。
+        {config ? '修改月预算请使用下方的「单月预算调整」。' : '月底的盈余或超支会自动结转。'}
+      </p>
       <div className="fields">
         <label>
           预算起始月份
@@ -318,27 +323,33 @@ function RuleForm({
     </form>
   )
 }
-function AdjustmentForm({ book, today, save, notify }: SettingsProps) {
+function AdjustmentForm({ book, today, save, notify, onEdit }: SettingsProps) {
   const [month, setMonth] = useState(today.slice(0, 7))
-  const found = book.adjustments.find((x) => x.month === month && !x.deleted)
-  const [value, setValue] = useState(String((found?.amount ?? 0) / 100))
-  function select(v: string) {
-    setMonth(v)
-    setValue(String((book.adjustments.find((x) => x.month === v && !x.deleted)?.amount ?? 0) / 100))
-  }
+  const [draft, setDraft] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const parts = monthBudgetParts(book, month, today)
+  const value = draft ?? (validMonth(month) ? formatMoney(parts.base).replaceAll(',', '') : '')
   async function submit(e: FormEvent) {
     e.preventDefault()
-    const amount = parseMoney(value, true)
+    if (busy || draft === null) return
+    const target = parseMoney(draft, true)
     if (
-      amount === null ||
+      target === null ||
       !validMonth(month) ||
       month < book.configs.find((c) => !c.deleted)!.startMonth
     ) {
-      notify('请检查月份和调整金额。')
+      notify('请检查月份和目标预算，金额最多两位小数。')
       return
     }
+    setBusy(true)
     try {
       await save((b) => {
+        const start = b.configs.find((c) => !c.deleted)?.startMonth
+        if (!start || month < start) throw Error('所选月份早于预算起点。')
+        const { released, adjustment } = monthBudgetParts(b, month, today)
+        const amount = target - released
+        if (!Number.isSafeInteger(amount)) throw Error('预算调整额超出可保存的范围。')
+        if (amount === adjustment) return b
         const prev = b.adjustments.find((x) => x.id === month),
           stamp = nextTimestamp(prev?.updatedAt)
         return {
@@ -352,44 +363,66 @@ function AdjustmentForm({ book, today, save, notify }: SettingsProps) {
           }),
         }
       })
-      notify('单月预算调整已保存')
+      setDraft(null)
+      notify('单月预算已保存')
     } catch (err) {
       notify((err as Error).message)
+    } finally {
+      setBusy(false)
     }
   }
   return (
-    <form className="panel settings-block" onSubmit={submit}>
+    <section className="panel settings-block">
       <h2>单月预算调整</h2>
-      <p>调整额直接加到所选月份的已释放预算。修改某一期的释放金额，请编辑该笔常规收入流水。</p>
-      <div className="fields">
-        <label>
-          调整月份
-          <input
-            type="month"
-            required
-            value={month}
-            min={book.configs.find((c) => !c.deleted)?.startMonth}
-            onChange={(e) => select(e.target.value)}
-          />
-        </label>
-        <label>
-          调整额（元，可为负）
-          <input
-            required
-            value={value}
-            inputMode="decimal"
-            onChange={(e) => setValue(e.target.value)}
-          />
-        </label>
-      </div>
-      <div className="form-actions">
-        <button className="secondary">保存调整</button>
-        <small>
-          {month === today.slice(0, 7) ? '当前月预算' : '所选月预算'} ¥
-          {validMonth(month) ? formatMoney(monthBase(book, month, today)) : '—'}
-        </small>
-      </div>
-    </form>
+      <p>输入所选月份截至目前的目标预算。保存后，本月后续释放的常规收入仍会增加预算。</p>
+      <form onSubmit={submit}>
+        <div className="fields">
+          <label>
+            调整月份
+            <input
+              type="month"
+              required
+              value={month}
+              min={book.configs.find((c) => !c.deleted)?.startMonth}
+              onChange={(e) => {
+                setMonth(e.target.value)
+                setDraft(null)
+              }}
+            />
+          </label>
+          <label>
+            目标月预算（元）
+            <input
+              required
+              value={value}
+              inputMode="decimal"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="form-actions">
+          <button className="secondary" disabled={busy || draft === null}>保存月预算</button>
+          <small>
+            {month === today.slice(0, 7) ? '当前月预算' : '所选月预算'} ¥
+            {validMonth(month) ? formatMoney(parts.base) : '—'}
+          </small>
+        </div>
+      </form>
+      {validMonth(month) && (
+        <details className="budget-sources">
+          <summary>
+            已入账常规收入 ¥{formatMoney(parts.released)} · 单月调整 ¥{formatMoney(parts.adjustment)}
+          </summary>
+          {parts.entries.length ? (
+            parts.entries
+              .sort((a, b) => b.date.localeCompare(a.date))
+              .map((entry) => <EntryRow key={entry.id} book={book} entry={entry} open={onEdit} showDate />)
+          ) : (
+            <p>这个月还没有已入账的常规收入。</p>
+          )}
+        </details>
+      )}
+    </section>
   )
 }
 export function BudgetSettings(props: SettingsProps) {

@@ -846,6 +846,13 @@ main {
 .settings-block {
   margin-bottom: 14px;
 }
+.budget-sources summary {
+  margin-top: 12px;
+  padding-block: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
 .settings-block p {
   color: var(--muted);
   font-size: 13px;
