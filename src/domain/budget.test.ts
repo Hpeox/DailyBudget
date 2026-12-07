@@ -4,6 +4,7 @@ import {
   addMonths,
   budgetAt,
   daysInMonth,
+  deleteRuleFromMonth,
   dueEntries,
   emptyLedger,
   entity,
@@ -236,6 +237,19 @@ describe('按自然月动态计算预算', () => {
 })
 
 describe('每月期次', () => {
+  it('deletes a series from the chosen month, including later revisions received in a merge', () => {
+    const ledger = book('2024-01')
+    ledger.rules.push(plan('salary', '2024-01', 1000, 1), plan('salary', '2024-05', 2000, 1))
+    ledger.entries.push(...dueEntries(ledger, '2024-03-15'))
+    const result = deleteRuleFromMonth(ledger, 'salary', '2024-03')
+    result.rules.push(plan('salary', '2024-06', 3000, 1)) // previously unseen offline revision
+    expect(monthBase(result, '2024-02')).toBe(1000)
+    expect(monthBase(result, '2024-03')).toBe(0)
+    expect(monthBase(result, '2024-06')).toBe(0)
+    expect(result.entries).toEqual(ledger.entries)
+    expect(dueEntries(result, '2024-07-01')).toEqual([])
+    expect(deleteRuleFromMonth(result, 'salary', '2024-03')).toBe(result)
+  })
   it('backfills missed dates with the original anchor, including leap February', () => {
     const ledger = book('2024-01')
     ledger.rules.push({ ...plan('rent', '2023-01', 10000, 31), planned: false, type: 'expense' })

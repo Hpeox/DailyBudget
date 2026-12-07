@@ -1,14 +1,47 @@
 import { addMonths, occurrenceDate, validDate } from './calendar'
-import { entity, type Entry, type Ledger, type Rule } from './model'
+import { entity, nextTimestamp, type Entry, type Ledger, type Rule } from './model'
 
 export const periodId = (ruleId: string, month: string) => 'period:' + ruleId + ':' + month
 export const ruleRevisionId = (ruleId: string, month: string) => 'rule:' + ruleId + ':' + month
 
-/** A disabled/tombstoned latest revision stops a series, without exposing an older revision. */
+/** Deletion ends the series even if a different device later supplies a scheduled revision. */
+export function deletedSeries(rules: Rule[], throughMonth?: string) {
+  return new Set(
+    rules
+      .filter((r) => r.deleted && (!throughMonth || r.effectiveMonth <= throughMonth))
+      .map((r) => r.ruleId),
+  )
+}
+
+export function deleteRuleFromMonth(ledger: Ledger, ruleId: string, month: string): Ledger {
+  const series = ledger.rules.filter((r) => r.ruleId === ruleId)
+  if (!series.length || series.some((r) => r.deleted)) return ledger
+  const id = ruleRevisionId(ruleId, month)
+  const original = series.find((r) => r.id === id)
+  const stamp = nextTimestamp(original?.updatedAt)
+  const stop: Rule = {
+    ...series[0],
+    ...(original ?? entity(id, stamp)),
+    effectiveMonth: month,
+    enabled: false,
+    deleted: true,
+    updatedAt: stamp,
+  }
+  const rules = ledger.rules
+    .filter((r) => r.id !== id)
+    .map((r) =>
+      r.ruleId === ruleId && r.effectiveMonth > month
+        ? { ...r, deleted: true, enabled: false, updatedAt: nextTimestamp(r.updatedAt) }
+        : r,
+    )
+  return { ...ledger, rules: [...rules, stop] }
+}
+
 export function activeRules(ledger: Ledger, month: string): Rule[] {
+  const deleted = deletedSeries(ledger.rules, month)
   const latest = new Map<string, Rule>()
   for (const rule of ledger.rules) {
-    if (rule.effectiveMonth > month) continue
+    if (rule.effectiveMonth > month || deleted.has(rule.ruleId)) continue
     const previous = latest.get(rule.ruleId)
     if (!previous || previous.effectiveMonth < rule.effectiveMonth) latest.set(rule.ruleId, rule)
   }

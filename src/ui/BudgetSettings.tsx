@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarDays, Pencil, Plus, X } from 'lucide-react'
+import { CalendarDays, Pencil, Plus, Trash2, X } from 'lucide-react'
 import {
   addMonths,
+  deleteRuleFromMonth,
+  deletedSeries,
   entity,
   formatMoney,
   monthBase,
@@ -179,9 +181,13 @@ function RuleForm({
   const current = today.slice(0, 7),
     next = addMonths(current, 1),
     config = book.configs.find((c) => !c.deleted)!
-  const minimum = rule ? next : config.startMonth
+  const minimum = rule ? current : config.startMonth
   const [month, setMonth] = useState(
-    rule ? (rule.effectiveMonth > next ? rule.effectiveMonth : next) : current,
+    rule && rule.effectiveMonth > current
+      ? rule.effectiveMonth
+      : rule && !rule.planned
+        ? next
+        : current,
   )
   const [name, setName] = useState(rule?.note ?? ''),
     [amount, setAmount] = useState(rule ? String(rule.amount / 100) : '')
@@ -202,6 +208,17 @@ function RuleForm({
       await save((b) => {
         const ruleId = rule?.ruleId ?? crypto.randomUUID(),
           id = ruleRevisionId(ruleId, month)
+        if (rule && deletedSeries(b.rules).has(ruleId)) throw Error('这项规则已删除，请关闭编辑。')
+        const occurrence = b.entries.find(
+          (entry) => !entry.deleted && entry.ruleId === ruleId && entry.period === month,
+        )
+        if (
+          occurrence &&
+          (!!occurrence.planned !== (kind === 'plan') ||
+            occurrence.type !== (kind === 'expense' ? 'expense' : 'income'))
+        ) {
+          throw Error('该月已有流水，变更规则类型请选择尚未生成流水的月份。')
+        }
         const prev = b.rules.find((r) => r.id === id)
         const stamp = nextTimestamp(prev?.updatedAt)
         const revision: Rule = {
@@ -294,6 +311,9 @@ function RuleForm({
           </label>
         )}
       </div>
+      {rule && (
+        <p>从所选月份起应用。常规收入会重算该月预算；已生成的流水可在历史账单中单独修改。</p>
+      )}
       <button disabled={busy} className="primary">
         保存规则
       </button>
@@ -374,12 +394,29 @@ function AdjustmentForm({ book, today, save, notify }: SettingsProps) {
 export function BudgetSettings(props: SettingsProps) {
   const { book } = props
   const [editing, setEditing] = useState<Rule | 'new' | null>(null)
+  const deleted = deletedSeries(book.rules)
   const revisions = book.rules
-    .filter((r) => !r.deleted)
+    .filter((r) => !deleted.has(r.ruleId))
     .sort((a, b) => b.effectiveMonth.localeCompare(a.effectiveMonth))
   const latest = Array.from(new Set(revisions.map((r) => r.ruleId))).map((id) =>
     revisions.find((r) => r.ruleId === id)!,
   )
+  async function remove(rule: Rule) {
+    const month = props.today.slice(0, 7)
+    if (
+      !window.confirm(
+        `删除“${rule.note || '周期规则'}”？从 ${month} 起取消这项规则及后续安排，本月预算将按剩余计划计算。以前月份的预算和已生成的流水会保留。`,
+      )
+    )
+      return
+    try {
+      await props.save((current) => deleteRuleFromMonth(current, rule.ruleId, month))
+      if (editing && editing !== 'new' && editing.ruleId === rule.ruleId) setEditing(null)
+      props.notify('规则已删除')
+    } catch (err) {
+      props.notify((err as Error).message)
+    }
+  }
   return (
     <>
       <ConfigForm key={book.configs.find((c) => !c.deleted)?.updatedAt ?? 'new'} {...props} />
@@ -414,6 +451,15 @@ export function BudgetSettings(props: SettingsProps) {
                   onClick={() => setEditing(r)}
                 >
                   <Pencil size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="删除规则"
+                  aria-label={'删除规则：' + (r.note || '周期规则')}
+                  onClick={() => void remove(r)}
+                >
+                  <Trash2 size={16} />
                 </button>
               </div>
             ))}
