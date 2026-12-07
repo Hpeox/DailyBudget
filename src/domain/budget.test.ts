@@ -220,19 +220,87 @@ describe('按自然月动态计算预算', () => {
     expect(ledger.entries).toEqual([old])
     expect(ledger.rules).toEqual([])
   })
-  it('plots cumulative net spend after refunds/extra income against the baseline without carry', () => {
-    const ledger = book('2024-04', -100)
+})
+
+describe('累计消费盈余', () => {
+  it('tracks days without spending, savings, break-even and overspending through the cutoff', () => {
+    const ledger = book('2024-04')
     ledger.rules.push(plan('baseline', '2024-04', 3000, 1))
     ledger.entries.push(
-      ...dueEntries(ledger, '2024-04-01'),
-      entry('e', '2024-04-01', 400),
-      entry('r', '2024-04-02', 30, 'refund'),
-      entry('i', '2024-04-02', 40, 'income'),
+      entry('first', '2024-04-02', 100),
+      entry('second', '2024-04-02', 50),
+      entry('third', '2024-04-03', 150),
+      entry('fourth', '2024-04-04', 180),
+      entry('future', '2024-04-05', 5000),
+      { ...entry('deleted', '2024-04-01', 700), deleted: true },
     )
-    expect(trendFor(ledger, '2024-04-02')).toEqual([
-      { day: 1, netSpent: 400, reference: 100 },
-      { day: 2, netSpent: 330, reference: 200 },
+    expect(trendFor(ledger, '2024-04-04')).toEqual([
+      { day: 1, spent: 0, reference: 100, surplus: 100 },
+      { day: 2, spent: 150, reference: 200, surplus: 50 },
+      { day: 3, spent: 300, reference: 300, surplus: 0 },
+      { day: 4, spent: 480, reference: 400, surplus: -80 },
     ])
+  })
+
+  it('isolates spending from carry, booked planned income, extra income and refunds', () => {
+    const ledger = book('2024-03')
+    ledger.rules.push(plan('baseline', '2024-04', 3000, 1))
+    ledger.entries.push(entry('spent', '2024-04-02', 160))
+    const date = '2024-04-02'
+    const expected = trendFor(ledger, date)
+    ledger.configs[0].openingBalance = 9000
+    ledger.entries.push(
+      entry('previous', '2024-03-31', 1000),
+      ...dueEntries(ledger, date),
+      entry('extra', date, 800000000, 'income'),
+      entry('refund', date, 90000000, 'refund'),
+    )
+    expect(trendFor(ledger, date)).toEqual(expected)
+    expect(expected.at(-1)).toEqual({ day: 2, spent: 160, reference: 200, surplus: 40 })
+    expect(budgetAt(ledger, date)).toMatchObject({
+      spent: 160,
+      carry: 8000,
+      extraIncome: 800000000,
+      refunds: 90000000,
+      dailyBase: 100,
+      todayRemaining: 889999940,
+      available: 890008040,
+      remaining: 890010840,
+      dailySuggested: 890010840 / 29,
+    })
+  })
+
+  it.each([
+    ['2023-02', 28],
+    ['2024-02', 29],
+    ['2024-04', 30],
+    ['2024-05', 31],
+  ] as const)(
+    'uses every natural day and the unrounded, adjusted reference in %s',
+    (month, days) => {
+      const ledger = book(month)
+      ledger.rules.push(plan('baseline', month, 10000, 1))
+      ledger.adjustments.push({ ...entity(month, stamp), month, amount: 1 })
+      const last = occurrenceDate(month, 'last')
+      ledger.entries.push(entry('month-end', last, 10000))
+      const rows = trendFor(ledger, last)
+      expect(rows).toHaveLength(days)
+      expect(rows[1].reference).toBeCloseTo((10001 * 2) / days, 10)
+      expect(rows.at(-1)).toEqual({ day: days, spent: 10000, reference: 10001, surplus: 1 })
+    },
+  )
+
+  it('preserves cent differences even at the month end of a large budget', () => {
+    const ledger = book('2024-04')
+    const base = Number.MAX_SAFE_INTEGER - 7
+    ledger.rules.push(plan('baseline', '2024-04', base, 1))
+    ledger.entries.push(entry('spent', '2024-04-30', base - 1))
+    expect(trendFor(ledger, '2024-04-30').at(-1)).toEqual({
+      day: 30,
+      spent: base - 1,
+      reference: base,
+      surplus: 1,
+    })
   })
 })
 

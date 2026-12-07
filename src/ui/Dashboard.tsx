@@ -9,45 +9,61 @@ import {
 } from 'lucide-react'
 import { budgetAt, trendFor, daysInMonth, formatMoney, type Entry, type Ledger } from '../domain'
 import { Money, Empty, EntryRow, entryRows, monthText } from './common'
+const axisMoney = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 })
+
+// Use equally spaced ticks in fen, with zero always on a tick (including a flat series).
+function surplusTicks(values: number[]) {
+  const low = Math.min(0, ...values)
+  const high = Math.max(0, ...values)
+  if (high === low) return [100, 0, -100]
+  const target = Math.max(1, (high - low) / 2)
+  const magnitude = 10 ** Math.floor(Math.log10(target))
+  const step = [1, 2, 5, 10].find((factor) => factor * magnitude >= target)! * magnitude
+  const top = Math.ceil(high / step)
+  const bottom = Math.floor(low / step)
+  return Array.from({ length: top - bottom + 1 }, (_, i) => (top - i) * step)
+}
+
 function Trend({ book, date }: { book: Ledger; date: string }) {
   const rows = trendFor(book, date)
-  const n = daysInMonth(date.slice(0, 7)),
-    base = rows[0]?.reference ?? 0
-  const values = rows.map((r) => r.netSpent)
-  const min = Math.min(0, ...values, base * n),
-    max = Math.max(100, ...values, base * n)
-  const unit = Math.pow(10, Math.floor(Math.log10((max - min) / 100 || 1)))
-  const ceil = Math.ceil(max / 100 / unit) * unit,
-    floor = Math.floor(min / 100 / unit) * unit
-  const x = (day: number) => 5 + ((day - 1) * 490) / (n - 1)
-  const y = (amount: number) => 10 + ((ceil - amount / 100) * 125) / (ceil - floor)
-  const path = rows.map((r, i) => (i ? 'L' : 'M') + x(r.day) + ' ' + y(r.netSpent)).join(' ')
-  const last = rows.at(-1)!
-  const label = (v: number) =>
-    Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(v)
+  const last = rows[rows.length - 1]
+  const days = daysInMonth(date.slice(0, 7))
+  const ticks = surplusTicks(rows.map((row) => row.surplus))
+  const top = ticks[0],
+    bottom = ticks[ticks.length - 1]
+  const x = (day: number) => 5 + ((day - 1) * 490) / (days - 1)
+  const y = (fen: number) => 10 + ((top - fen) * 125) / (top - bottom)
+  const path = rows.map((row, i) => (i ? 'L' : 'M') + x(row.day) + ' ' + y(row.surplus)).join(' ')
+  const displayed = Math.sign(last.surplus) * Math.round(Math.abs(last.surplus))
+  const sign = displayed > 0 ? '+' : displayed < 0 ? '−' : ''
+  const amount = sign + '¥' + formatMoney(Math.abs(displayed))
+  const state = displayed > 0 ? 'saving' : displayed < 0 ? 'overspent' : 'even'
+
   return (
     <section className="panel trend">
       <div className="section-head">
         <h2>
           <Activity size={18} />
-          收支趋势
+          累计消费盈余
         </h2>
-        <span className="caption">人民币 · 元</span>
+        <strong className={'surplus-amount ' + state}>{amount}</strong>
       </div>
-      <div className="chart-legend">
-        <span>
-          <i />
-          累计净支出
-        </span>
-        <span>
-          <i className="reference" />
-          预算参考线
-        </span>
-      </div>
+      <dl className="chart-totals">
+        <div>
+          <dt>累计支出</dt>
+          <dd>¥{formatMoney(last.spent)}</dd>
+        </div>
+        <div>
+          <dt>参考累计预算</dt>
+          <dd>¥{formatMoney(last.reference)}</dd>
+        </div>
+      </dl>
       <div className="plot">
-        <div className="ticks">
-          {[ceil, (ceil + floor) / 2, floor].map((v, i) => (
-            <span key={i}>{label(v)}</span>
+        <div className="ticks" aria-hidden="true">
+          {ticks.map((tick) => (
+            <span key={tick} style={{ top: (y(tick) / 145) * 100 + '%' }}>
+              {axisMoney.format(tick / 100)}
+            </span>
           ))}
         </div>
         <div className="plot-body">
@@ -55,23 +71,38 @@ function Trend({ book, date }: { book: Ledger; date: string }) {
             viewBox="0 0 500 145"
             preserveAspectRatio="none"
             role="img"
-            aria-label="累计净支出与当月预算参考线，单位元"
+            aria-label={`累计消费盈余（元），截至 ${date} 为 ${amount}。虚线表示零盈余。`}
           >
-            {[10, 72.5, 135].map((y) => (
-              <line key={y} x1="0" x2="500" y1={y} y2={y} className="grid-line" />
+            {ticks.map((tick) => (
+              <line
+                key={tick}
+                x1="0"
+                x2="500"
+                y1={y(tick)}
+                y2={y(tick)}
+                className={tick === 0 ? 'zero-line' : 'grid-line'}
+              />
             ))}
-            <path d={'M5 ' + y(base) + ' L495 ' + y(base * n)} className="ref-line" />
             <path d={path} className="actual-line" />
-            <circle cx={x(last.day)} cy={y(last.netSpent)} r="3" fill="var(--accent)" />
+            <circle
+              cx={x(last.day)}
+              cy={y(last.surplus)}
+              r="3.5"
+              fill={displayed < 0 ? 'var(--danger)' : 'var(--accent)'}
+            >
+              <title>
+                {date} · {amount}
+              </title>
+            </circle>
           </svg>
           <div className="x-ticks">
-            {[1, Math.round(n / 2), n].map((d) => (
-              <span key={d}>{d} 日</span>
+            {[1, Math.round(days / 2), days].map((day) => (
+              <span key={day}>{day} 日</span>
             ))}
           </div>
         </div>
       </div>
-      <p className="chart-note">净支出扣除额外收入与退款，参考线按当月预算均摊，不含结转。</p>
+      <p className="chart-note">按日累计预算减支出，不含额外收入、退款和结转。</p>
     </section>
   )
 }
@@ -102,7 +133,7 @@ export function Dashboard({
     ['基准日均预算', m.dailyBase],
     [past ? '月末当日基准剩余' : '今日基准剩余额度', m.todayRemaining],
     [past ? '期末余额' : '当月剩余总预算', m.remaining],
-    ['当月累计支出', m.spent],
+    ['额外收入', m.extraIncome],
   ]
   return (
     <>

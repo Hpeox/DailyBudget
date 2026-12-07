@@ -545,26 +545,44 @@ main {
 .settings-block {
   padding: 20px 22px;
 }
-.chart-legend {
+.surplus-amount {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-size: clamp(15px, 1.35vw, 20px);
+  line-height: 1.2;
+  font-weight: 600;
+}
+.surplus-amount.saving {
+  color: var(--accent);
+}
+.surplus-amount.overspent {
+  color: var(--danger);
+}
+.trend h2 {
+  flex-shrink: 0;
+}
+.chart-totals {
   display: flex;
-  gap: 18px;
-  margin: 14px 0;
+  gap: 4px 16px;
+  margin: 12px 0;
   color: var(--muted);
   font-size: 11px;
 }
-.chart-legend span {
+.chart-totals div {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
-.chart-legend i {
-  width: 17px;
-  border-top: 2px solid var(--accent);
-}
-.chart-legend i.reference {
-  border-top: 2px dashed var(--dim);
+.chart-totals dd {
+  color: var(--text);
+  font-weight: 550;
+  overflow-wrap: anywhere;
 }
 .plot {
+  --plot-height: 125px;
   display: flex;
   gap: 8px;
 }
@@ -575,7 +593,7 @@ main {
 .plot svg {
   display: block;
   width: 100%;
-  height: 125px;
+  height: var(--plot-height);
   overflow: visible;
 }
 .plot svg line,
@@ -587,8 +605,8 @@ main {
   stroke: var(--line);
   stroke-width: 0.8;
 }
-.ref-line {
-  stroke: var(--dim);
+.zero-line {
+  stroke: var(--muted);
   stroke-dasharray: 4 5;
   stroke-width: 1.5;
 }
@@ -604,12 +622,15 @@ main {
   color: var(--muted);
 }
 .ticks {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: 125px;
-  padding: 1px 0;
+  display: grid;
+  height: var(--plot-height);
   text-align: right;
+}
+.ticks span {
+  grid-area: 1 / 1;
+  position: relative;
+  align-self: start;
+  transform: translateY(-50%);
 }
 .x-ticks {
   display: flex;
@@ -1039,6 +1060,10 @@ main {
   .chart-note {
     margin-top: 10px;
   }
+  .chart-totals {
+    gap: 4px 12px;
+    margin: 9px 0;
+  }
   .breakdown dl {
     margin-top: 10px;
   }
@@ -1133,6 +1158,11 @@ main {
   }
   .tag-form label {
     min-width: 130px;
+  }
+}
+@media (max-width: 760px) and (max-height: 820px) {
+  .trend .plot {
+    --plot-height: clamp(72px, calc(100dvh - 714px), 106px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

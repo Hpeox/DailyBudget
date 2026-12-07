@@ -86,25 +86,34 @@ export function budgetAt(ledger: Ledger, date: string): BudgetMetrics {
 }
 
 export function trendFor(ledger: Ledger, date: string) {
-  const { dailyBase, day } = budgetAt(ledger, date)
+  if (!validDate(date)) throw new RangeError('日期无效')
   const month = date.slice(0, 7)
-  const start = ledger.configs.find((item) => !item.deleted)?.startMonth
-  const daily = Array<number>(day).fill(0)
-  for (const entry of ledger.entries) {
-    if (
-      start &&
-      month >= start &&
-      !entry.deleted &&
-      entry.date.startsWith(month) &&
-      entry.date <= date
-    ) {
-      daily[Number(entry.date.slice(8)) - 1] -= budgetEffect(entry)
+  const days = daysInMonth(month)
+  const base = monthBase(ledger, month)
+  const start = ledger.configs.find((item) => item.id === 'budget' && !item.deleted)?.startMonth
+  const daily = Array<number>(Number(date.slice(8))).fill(0)
+  if (start && month >= start) {
+    for (const entry of ledger.entries) {
+      if (
+        entry.type === 'expense' &&
+        !entry.deleted &&
+        entry.date.startsWith(month) &&
+        entry.date <= date
+      ) {
+        daily[Number(entry.date.slice(8)) - 1] += entry.amount
+      }
     }
   }
-  let netSpent = 0
-  return daily.map((net, index) => {
-    netSpent += net
-    return { day: index + 1, netSpent, reference: (index + 1) * dailyBase }
+
+  // Keep the remainder to avoid rounding the daily budget or multiplying a large base by 31.
+  const wholeFenPerDay = Math.trunc(base / days)
+  const remainder = base % days
+  let spent = 0
+  return daily.map((expense, index) => {
+    const day = index + 1
+    const reference = wholeFenPerDay * day + (remainder * day) / days
+    spent += expense
+    return { day, spent, reference, surplus: reference - spent }
   })
 }
 

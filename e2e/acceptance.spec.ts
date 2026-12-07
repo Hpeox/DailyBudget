@@ -356,6 +356,65 @@ test('部署子路径、Manifest 及图标、生产缓存离线冷启动、手�
   }
 })
 
+test('累计消费盈余的金额、曲线末端与零参考线使用同一口径', async ({ page }) => {
+  await open(page)
+  const chart = page.locator('.trend')
+  async function check(
+    spent: string,
+    reference: string,
+    surplus: string,
+    day: number,
+    days: number,
+  ) {
+    await expect(chart.locator('.surplus-amount')).toHaveText(surplus)
+    await expect(chart.locator('.chart-totals dd')).toHaveText([spent, reference])
+    await expect(chart.locator('circle title')).toContainText(surplus)
+    // SVG geometry can settle one paint after React updates the labels.
+    await expect(async () => {
+      const point = await chart.getByRole('img', { name: /^累计消费盈余/ }).evaluate((svg) => {
+        const line = svg.querySelector<SVGPathElement>('path.actual-line')!
+        const end = line.getPointAtLength(line.getTotalLength())
+        const marker = svg.querySelector('circle')!
+        const zero = svg.querySelector<SVGLineElement>('.zero-line')!
+        return {
+          x: end.x,
+          y: end.y,
+          cx: marker.cx.baseVal.value,
+          cy: marker.cy.baseVal.value,
+          zero: zero.y1.baseVal.value,
+          zeroEnd: zero.y2.baseVal.value,
+          points: line.getAttribute('d')!.split(/[ML]/).length - 1,
+        }
+      })
+      expect(point.points).toBe(day)
+      expect(point.x).toBeCloseTo(5 + (490 * (day - 1)) / (days - 1), 2)
+      expect(point.x).toBeCloseTo(point.cx, 2)
+      expect(point.y).toBeCloseTo(point.cy, 2)
+      expect(point.zero).toBe(point.zeroEnd)
+      expect(point.zero).toBeGreaterThanOrEqual(10)
+      expect(point.zero).toBeLessThanOrEqual(135)
+      if (surplus.startsWith('+')) expect(point.y).toBeLessThan(point.zero)
+      else if (surplus.startsWith('−')) expect(point.y).toBeGreaterThan(point.zero)
+      else expect(point.y).toBeCloseTo(point.zero, 2)
+    }).toPass({ timeout: 5000 })
+  }
+  await check('¥0.00', '¥0.00', '¥0.00', 10, 31)
+  await setup(page, '2026-11') // December has a 3,100 yuan carry from November
+  await check('¥0.00', '¥1,000.00', '+¥1,000.00', 10, 31)
+  await quickEntry(page, '1200', '消费')
+  await quickEntry(page, '40000', '退款', true)
+  const form = await startEntry(page)
+  await form.getByRole('button', { name: '收入', exact: true }).click()
+  await form.getByLabel('金额', { exact: true }).fill('50000')
+  await btn(page, '保存账单').click()
+  await expect(page.locator('.metric-grid > div').last()).toHaveText('额外收入¥50,000.00')
+  await check('¥1,200.00', '¥1,000.00', '−¥200.00', 10, 31)
+  await quickEntry(page, '12345678.90', '大额消费')
+  await check('¥12,346,878.90', '¥1,000.00', '−¥12,345,878.90', 10, 31)
+  await page.getByLabel('查看月份').fill('2026-11')
+  await check('¥0.00', '¥3,100.00', '+¥3,100.00', 30, 30)
+})
+
 /** Synthetic ledger used only in browser contexts created by Playwright. */
 function example(): Ledger {
   const book = emptyLedger()
@@ -430,6 +489,12 @@ for (const mobile of [true, false]) {
         await navigate(page, '预算概览')
         await expect(page.getByText('本月暂无流水')).toHaveCount(0)
         await capture(page, id + '-home')
+        await expect(page.locator('.surplus-amount')).toHaveText('+¥479.94')
+        if (mobile) {
+          const chart = (await page.locator('.trend').boundingBox())!
+          const navigation = (await page.locator('.mobile-nav').boundingBox())!
+          expect(chart.y + chart.height).toBeLessThanOrEqual(navigation.y)
+        }
         const dialog = await startEntry(page)
         await dialog.getByLabel('金额', { exact: true }).fill('140')
         await btn(page, 'AA 计算器').click()
