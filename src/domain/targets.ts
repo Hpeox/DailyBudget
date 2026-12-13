@@ -22,15 +22,6 @@ export function assertTarget(book: Ledger, target: ExpensePlan, today: string) {
     throw Error('项目已变更，请重新打开。')
 }
 
-/** A paid plan can change its future schedule without touching the actual bill. */
-export function toggleMonthly(book: Ledger, plan: ExpensePlan, today: string): Ledger {
-  assertTarget(book, plan, today)
-  if (!plan.id.startsWith('plan:') || plan.closedOn || !plan.date.startsWith(today.slice(0, 7)))
-    throw Error('只能调整本月有效计划。')
-  const row = { ...plan, monthly: !plan.monthly, updatedAt: nextTimestamp(plan.updatedAt) }
-  return { ...book, plans: [...book.plans.filter(item => item.id !== plan.id), row] }
-}
-
 export function saveTarget(book: Ledger, target: ExpensePlan, today: string, original?: ExpensePlan) {
   const isPlan = target.id.startsWith('plan:')
   if (original) {
@@ -41,10 +32,14 @@ export function saveTarget(book: Ledger, target: ExpensePlan, today: string, ori
              !book.configs.some(c => !c.deleted && c.startMonth <= today.slice(0, 7))) {
     throw Error('请检查预算起点或重新创建项目。')
   }
-  if (book.entries.some(e => e.paymentFor === target.id && !e.deleted))
+  const linked = book.entries.some(e => e.paymentFor === target.id && !e.deleted)
+  if (linked && (!isPlan || !original || target.closedOn || target.deleted))
     throw Error('已经付款，请打开关联账单。')
-  if (isPlan && !target.date.startsWith(today.slice(0, 7)))
-    throw Error('计划已到期，请在本月重新创建。')
+  if (isPlan && !target.date.startsWith(today.slice(0, 7))) {
+    if (!linked || !original || target.monthly !== original.monthly ||
+        target.amount !== original.amount || JSON.stringify(target.tagIds) !== JSON.stringify(original.tagIds))
+      throw Error('历史月份仅可修改已付项目的名称。')
+  }
   if (!target.name.trim() || !Number.isSafeInteger(target.amount) || target.amount <= 0)
     throw Error('请输入名称和有效金额。')
   if (original && !isPlan && target.amount < original.amount) {
