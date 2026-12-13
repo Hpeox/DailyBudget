@@ -105,7 +105,6 @@ function Trend({ book, date, hasPlans }: { book: Ledger; date: string; hasPlans:
           </div>
         </div>
       </div>
-      <p className="chart-note">{hasPlans ? '预算支出已从基准扣除，曲线只减日常净支出。' : '按日累计的生效预算减净支出，退款抵减支出。'}</p>
     </section>
   )
 }
@@ -179,10 +178,12 @@ export function Dashboard({
             <div className="hero-num">
               <Money value={m.available} />
             </div>
-            <span className={'balance-status ' + (m.available < 0 ? 'negative' : '')}>
-              <i />
-              {m.base < 0 ? '日常预算为负' : m.available < 0 ? '累计超支' : '含当日基准额度'}
-            </span>
+            {(m.base < 0 || m.available < 0) && (
+              <span className={'balance-status ' + (m.available < 0 ? 'negative' : '')}>
+                <i />
+                {m.base < 0 ? '日常预算为负' : '累计超支'}
+              </span>
+            )}
           </div>
           <div className="suggested">
             <h3>
@@ -191,7 +192,6 @@ export function Dashboard({
             <div className="suggest-num">
               <Money value={m.dailySuggested} />
             </div>
-            <span className="caption">剩余预算按 {m.days - m.day + 1} 天均摊</span>
           </div>
         </div>
         <div className="month-progress" aria-hidden="true">

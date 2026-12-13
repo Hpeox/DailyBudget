@@ -216,7 +216,6 @@ export function BalancePlans(props: Props) {
           </button>
         )}
       </div>
-      <p>把超支分摊到指定日期，调低每日额度。实际少花的钱会留在剩余预算中。</p>
       {deduction > 0 && (
         <p className={allowance < 0 ? 'balance-warning' : ''}>
           {current ? '今日' : date}扣减 <Money value={deduction} /> · 调整后额度 <Money value={allowance} />

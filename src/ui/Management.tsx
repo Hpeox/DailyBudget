@@ -177,9 +177,7 @@ function Projects(props: ManagementProps) {
         <dl className="project-totals">
           {totals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><Money value={value} /></dd></div>)}
         </dl>
-        {isPlan ? (
-          <p className="project-help">预计金额从当月基准预留，付款时按实付结算。周期账单请先停用重复规则，已记账的项目请勿再次支付。</p>
-        ) : !past && (
+        {!isPlan && !past && (
           <a className="save-link" href="#saving">
             <strong>主动攒钱</strong><span>可分配 ¥{formatMoney(caps.savingCap)}</span><ArrowRight size={16} />
           </a>

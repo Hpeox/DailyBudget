@@ -405,12 +405,10 @@ main {
 .caption,
 .dim,
 .muted,
-.chart-note,
 .form-actions small {
   color: var(--muted);
 }
 .caption,
-.chart-note,
 .form-actions small {
   font-size: 12px;
 }
@@ -635,10 +633,6 @@ main {
 .x-ticks {
   display: flex;
   justify-content: space-between;
-}
-.chart-note {
-  margin-top: 12px;
-  font-size: 11px;
 }
 .breakdown dl,
 .data-info {
@@ -1050,8 +1044,7 @@ main {
   .suggested h3 small {
     font-size: 9px;
   }
-  .balance-status,
-  .suggested .caption {
+  .balance-status {
     font-size: 10px;
   }
   .metric-grid {
@@ -1069,9 +1062,6 @@ main {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     margin: 12px 0;
-  }
-  .chart-note {
-    margin-top: 10px;
   }
   .chart-totals {
     gap: 4px 12px;
