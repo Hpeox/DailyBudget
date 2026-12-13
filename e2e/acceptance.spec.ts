@@ -646,9 +646,26 @@ for (const mobile of [true, false]) {
         await capture(page, id + '-home')
         await expect(page.locator('.surplus-amount')).toHaveText('+¥525.94')
         if (mobile) {
-          const chart = (await page.locator('.trend').boundingBox())!
-          const navigation = (await page.locator('.mobile-nav').boundingBox())!
-          expect(chart.y + chart.height).toBeLessThanOrEqual(navigation.y)
+          const plot = page.locator('.plot svg')
+          const checkHeight = async (height: number, expected?: number) => {
+            await page.setViewportSize({ width: 360, height })
+            // Mobile Chromium can update dynamic viewport units one frame after resize.
+            await expect(async () => {
+              const graph = (await plot.boundingBox())!
+              if (expected !== undefined) expect(graph.height).toBeCloseTo(expected, 0)
+              expect((await page.locator('.ticks').boundingBox())!.height).toBeCloseTo(graph.height, 0)
+              if (height >= 800) {
+                const chart = (await page.locator('.trend').boundingBox())!
+                const navigation = (await page.locator('.mobile-nav').boundingBox())!
+                expect(navigation.y - chart.y - chart.height).toBeCloseTo(12, 0)
+              }
+            }).toPass({ timeout: 3000 })
+          }
+          await checkHeight(800)
+          const normal = (await plot.boundingBox())!.height
+          await checkHeight(960, normal + 160)
+          await checkHeight(640, 72)
+          await checkHeight(800, normal)
         }
         const dialog = await startEntry(page)
         await dialog.getByLabel('金额', { exact: true }).fill('140')

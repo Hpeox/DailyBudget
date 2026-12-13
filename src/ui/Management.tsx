@@ -193,15 +193,15 @@ function Projects(props: ManagementProps) {
           const linked = payment ?? upcoming
           const active = !closed && !linked && !past
           const status = upcoming ? '待生效' : payment ? (isPlan ? '已支付' : '已购买') : closed ? '已取消'
-            : isPlan ? (past ? '未付 · 到期已释放' : '待支付') : '攒钱中'
+            : isPlan ? (past ? '未付 | 到期已释放' : '待支付') : '攒钱中'
           return (
             <article key={item.id} className="project-row">
               <div className="section-head"><h3>{item.name}</h3><span>{status}</span></div>
               <div className="project-detail">
                 {wish && !payment && !closed ? <>已攒 ¥{formatMoney(wish.saved)} / ¥{formatMoney(item.amount)}</>
                   : <>预计 ¥{formatMoney(item.amount)}</>}
-                {payment && <> · 实付 ¥{formatMoney(payment.amount)} · {payment.date.slice(5)}</>}
-                {upcoming && <> · {upcoming.date.slice(5)} 入账 ¥{formatMoney(upcoming.amount)}</>}
+                {payment && <> | 实付 ¥{formatMoney(payment.amount)} | {payment.date.slice(5)}</>}
+                {upcoming && <> | {upcoming.date.slice(5)} 入账 ¥{formatMoney(upcoming.amount)}</>}
               </div>
               {wish && !payment && !closed && <Progress original={wish.saved} added={0} target={item.amount} />}
               {wish?.conflict && <p className="negative">合并后划回超过当时余额，超出部分未释放。</p>}

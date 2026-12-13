@@ -530,11 +530,20 @@ main {
   font-weight: 520;
   letter-spacing: -0.03em;
 }
-.dashboard-secondary {
+.dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(230px, 1fr);
-  gap: 16px;
-  margin: 16px 0;
+  column-gap: 16px;
+  margin-bottom: 16px;
+}
+.dashboard-lead {
+  display: contents;
+}
+.dashboard-lead > :not(.trend) {
+  grid-column: 1 / -1;
+}
+.dashboard-lead .balance {
+  margin-bottom: 16px;
 }
 .trend,
 .breakdown,
@@ -580,18 +589,19 @@ main {
   overflow-wrap: anywhere;
 }
 .plot {
-  --plot-height: 125px;
-  display: flex;
-  gap: 8px;
-}
-.plot-body {
-  min-width: 0;
-  flex: 1;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 125px auto;
+  column-gap: 8px;
 }
 .plot svg {
-  display: block;
+  /* Let the grid size the curve without the SVG's intrinsic aspect ratio. */
+  position: absolute;
+  grid-area: 1 / 2 / 2 / 3;
+  inset: 0;
   width: 100%;
-  height: var(--plot-height);
+  height: 100%;
   overflow: visible;
 }
 .plot svg line,
@@ -620,8 +630,8 @@ main {
   color: var(--muted);
 }
 .ticks {
+  grid-area: 1 / 1;
   display: grid;
-  height: var(--plot-height);
   text-align: right;
 }
 .ticks span {
@@ -631,6 +641,7 @@ main {
   transform: translateY(-50%);
 }
 .x-ticks {
+  grid-area: 2 / 2;
   display: flex;
   justify-content: space-between;
 }
@@ -961,7 +972,7 @@ main {
   main {
     margin-left: 175px;
   }
-  .dashboard-secondary {
+  .dashboard-grid {
     grid-template-columns: minmax(0, 1.2fr) minmax(200px, 1fr);
   }
   .content {
@@ -977,6 +988,11 @@ main {
   }
 }
 @media (max-width: 760px) {
+  .app-shell {
+    --topbar-height: 57px;
+    --content-top: 20px;
+    --nav-height: calc(59px + env(safe-area-inset-bottom));
+  }
   .sidebar,
   .breadcrumb,
   .desktop-add {
@@ -986,7 +1002,7 @@ main {
     margin: 0;
   }
   .topbar {
-    height: 57px;
+    height: var(--topbar-height);
     padding: env(safe-area-inset-top) 17px 0;
   }
   .mobile-brand {
@@ -1008,7 +1024,7 @@ main {
     height: 44px;
   }
   .content {
-    padding: 20px 15px calc(87px + env(safe-area-inset-bottom));
+    padding: var(--content-top) 15px calc(var(--nav-height) + 28px);
   }
   .page-heading {
     margin-bottom: 17px;
@@ -1058,10 +1074,27 @@ main {
   .metric-grid .money {
     font-size: 19px;
   }
-  .dashboard-secondary {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    margin: 12px 0;
+  .dashboard-grid {
+    display: block;
+    margin-bottom: 12px;
+  }
+  .dashboard-lead {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh - var(--topbar-height) - var(--content-top) - var(--nav-height));
+    padding-bottom: 12px;
+  }
+  .dashboard-lead .balance {
+    margin-bottom: 12px;
+  }
+  .trend {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+  }
+  .plot {
+    flex-grow: 1;
+    grid-template-rows: minmax(72px, 1fr) auto;
   }
   .chart-totals {
     gap: 4px 12px;
@@ -1075,6 +1108,7 @@ main {
   }
   .mobile-nav {
     display: grid;
+    min-height: var(--nav-height);
     grid-template-columns: 1fr 1fr minmax(64px, 1.2fr) 1fr 1fr;
     background: var(--sidebar);
     border-top: 1px solid var(--line);
@@ -1161,11 +1195,6 @@ main {
   }
   .tag-form label {
     min-width: 130px;
-  }
-}
-@media (max-width: 760px) and (max-height: 820px) {
-  .trend .plot {
-    --plot-height: clamp(72px, calc(100dvh - 714px), 106px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

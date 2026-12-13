@@ -7,6 +7,7 @@ import {
   Wallet,
   MoveUpRight,
 } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { budgetAt, trendFor, daysInMonth, formatMoney, type Entry, type Ledger } from '../domain'
 import { Money, Empty, EntryRow, entryRows, monthText } from './common'
 const axisMoney = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 })
@@ -69,46 +70,47 @@ function Trend({ book, date, hasPlans }: { book: Ledger; date: string; hasPlans:
             </span>
           ))}
         </div>
-        <div className="plot-body">
-          <svg
-            viewBox="0 0 500 145"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label={`累计消费盈余（元），截至 ${date} 为 ${amount}。虚线表示零盈余。`}
+        <svg
+          viewBox="0 0 500 145"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`累计消费盈余（元），截至 ${date} 为 ${amount}。虚线表示零盈余。`}
+        >
+          {ticks.map((tick) => (
+            <line
+              key={tick}
+              x1="0"
+              x2="500"
+              y1={y(tick)}
+              y2={y(tick)}
+              className={tick === 0 ? 'zero-line' : 'grid-line'}
+            />
+          ))}
+          <path d={path} className="actual-line" />
+          <circle
+            cx={x(last.day)}
+            cy={y(last.surplus)}
+            r="0.1"
+            vectorEffect="non-scaling-stroke"
+            strokeWidth="6"
+            stroke={displayed < 0 ? 'var(--danger)' : 'var(--accent)'}
           >
-            {ticks.map((tick) => (
-              <line
-                key={tick}
-                x1="0"
-                x2="500"
-                y1={y(tick)}
-                y2={y(tick)}
-                className={tick === 0 ? 'zero-line' : 'grid-line'}
-              />
-            ))}
-            <path d={path} className="actual-line" />
-            <circle
-              cx={x(last.day)}
-              cy={y(last.surplus)}
-              r="3.5"
-              fill={displayed < 0 ? 'var(--danger)' : 'var(--accent)'}
-            >
-              <title>
-                {date} · {amount}
-              </title>
-            </circle>
-          </svg>
-          <div className="x-ticks">
-            {[1, Math.round(days / 2), days].map((day) => (
-              <span key={day}>{day} 日</span>
-            ))}
-          </div>
+            <title>
+              {date} · {amount}
+            </title>
+          </circle>
+        </svg>
+        <div className="x-ticks">
+          {[1, Math.round(days / 2), days].map((day) => (
+            <span key={day}>{day} 日</span>
+          ))}
         </div>
       </div>
     </section>
   )
 }
 export function Dashboard({
+  header,
   book,
   date,
   today,
@@ -117,6 +119,7 @@ export function Dashboard({
   onHistory,
   onEdit,
 }: {
+  header: ReactNode
   book: Ledger
   date: string
   today: string
@@ -133,8 +136,8 @@ export function Dashboard({
   const past = date !== today
   const paid = m.regularBase - m.base - m.reserved
   const breakdown: [string, number][] = [['已生效月预算', m.regularBase]]
-  if (m.reserved) breakdown.push(['预算支出 · 待付', m.reserved])
-  if (paid) breakdown.push(['预算支出 · 已付', paid])
+  if (m.reserved) breakdown.push(['预算支出 | 待付', m.reserved])
+  if (paid) breakdown.push(['预算支出 | 已付', paid])
   if (m.base !== m.regularBase) breakdown.push(['日常月基准', m.base])
   if (m.deduction) breakdown.push(['当日平账扣减', m.deduction])
   if (m.earmarked) breakdown.push(['愿望单专项', m.earmarked])
@@ -152,68 +155,71 @@ export function Dashboard({
   ]
   return (
     <>
-      {!book.configs.some((c) => !c.deleted) && (
-        <button className="setup-banner" onClick={onSetup}>
-          <Wallet size={20} />
-          <span>
-            <b>设置你的第一个预算</b>
-            <small>选择起始月份，填入每月的常规收入。</small>
-          </span>
-          <ArrowRight size={18} />
-        </button>
-      )}
-      <section className="balance panel">
-        <div className="section-head">
-          <h2>
-            <CalendarRange size={17} />
-            预算周期
-          </h2>
-          <span className="cycle">
-            {month.slice(5)}.01 — {month.slice(5)}.{String(m.days).padStart(2, '0')}
-          </span>
-        </div>
-        <div className="balance-main">
-          <div>
-            <h3>{past ? '月末累计可用额度' : '今日累计可用额度'}</h3>
-            <div className="hero-num">
-              <Money value={m.available} />
-            </div>
-            {(m.base < 0 || m.available < 0) && (
-              <span className={'balance-status ' + (m.available < 0 ? 'negative' : '')}>
-                <i />
-                {m.base < 0 ? '日常预算为负' : '累计超支'}
+      <div className="dashboard-grid">
+        <div className="dashboard-lead">
+          {header}
+          {!book.configs.some((c) => !c.deleted) && (
+            <button className="setup-banner" onClick={onSetup}>
+              <Wallet size={20} />
+              <span>
+                <b>设置你的第一个预算</b>
+                <small>选择起始月份，填入每月的常规收入。</small>
               </span>
-            )}
-          </div>
-          <div className="suggested">
-            <h3>
-              剩余日均建议 <small>含{past ? '当' : '今'}日</small>
-            </h3>
-            <div className="suggest-num">
-              <Money value={m.dailySuggested} />
+              <ArrowRight size={18} />
+            </button>
+          )}
+          <section className="balance panel">
+            <div className="section-head">
+              <h2>
+                <CalendarRange size={17} />
+                预算周期
+              </h2>
+              <span className="cycle">
+                {month.slice(5)}.01 — {month.slice(5)}.{String(m.days).padStart(2, '0')}
+              </span>
             </div>
-          </div>
-        </div>
-        <div className="month-progress" aria-hidden="true">
-          <span style={{ width: (m.day / m.days) * 100 + '%' }} />
-        </div>
-        <div className="progress-label">
-          <span>本月进度</span>
-          <span>
-            第 <b>{m.day}</b> 天 / 共 {m.days} 天
-          </span>
-        </div>
-        <div className="metric-grid">
-          {stats.map(([name, v]) => (
-            <div key={name}>
-              <h3>{name}</h3>
-              <Money value={v} />
+            <div className="balance-main">
+              <div>
+                <h3>{past ? '月末累计可用额度' : '今日累计可用额度'}</h3>
+                <div className="hero-num">
+                  <Money value={m.available} />
+                </div>
+                {(m.base < 0 || m.available < 0) && (
+                  <span className={'balance-status ' + (m.available < 0 ? 'negative' : '')}>
+                    <i />
+                    {m.base < 0 ? '日常预算为负' : '累计超支'}
+                  </span>
+                )}
+              </div>
+              <div className="suggested">
+                <h3>
+                  剩余日均建议 <small>含{past ? '当' : '今'}日</small>
+                </h3>
+                <div className="suggest-num">
+                  <Money value={m.dailySuggested} />
+                </div>
+              </div>
             </div>
-          ))}
+            <div className="month-progress" aria-hidden="true">
+              <span style={{ width: (m.day / m.days) * 100 + '%' }} />
+            </div>
+            <div className="progress-label">
+              <span>本月进度</span>
+              <span>
+                第 <b>{m.day}</b> 天 / 共 {m.days} 天
+              </span>
+            </div>
+            <div className="metric-grid">
+              {stats.map(([name, v]) => (
+                <div key={name}>
+                  <h3>{name}</h3>
+                  <Money value={v} />
+                </div>
+              ))}
+            </div>
+          </section>
+          <Trend book={book} date={date} hasPlans={m.base !== m.regularBase} />
         </div>
-      </section>
-      <div className="dashboard-secondary">
-        <Trend book={book} date={date} hasPlans={m.base !== m.regularBase} />
         <section className={'panel breakdown' + (breakdown.length > 5 ? ' compact' : '')}>
           <div className="section-head">
             <h2>

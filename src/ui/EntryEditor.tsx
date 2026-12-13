@@ -362,7 +362,7 @@ export function EntryEditor({
         <div className="entry-scroll">
           {target ? (
             <p className="entry-hint">
-              {isWish ? '愿望单' : '预算支出'} · {target.name} · 预计 ¥{formatMoney(target.amount)}
+              {isWish ? '愿望单' : '预算支出'} | {target.name} | 预计 ¥{formatMoney(target.amount)}
               {!isWish && preview && date > today ? (
                 <span className="payment-impact">付款将在 {date} 生效，此前按预计金额预留。</span>
               ) : payment && preview && (
@@ -601,7 +601,7 @@ export function EntryEditor({
             <>
               <div className="entry-preview" aria-label="保存后预算预览" aria-live="polite">
                 <p>保存后预算预览{preview && preview.deduction > 0 &&
-                  ' · 平账后今日剩余 ¥' + formatMoney(preview.todayRemaining)}</p>
+                  ' | 平账后今日剩余 ¥' + formatMoney(preview.todayRemaining)}</p>
                 <PreviewMetric
                   title="今日累计可用额度"
                   value={preview?.available}

@@ -77,6 +77,7 @@ test.describe('手机主动预算管理', () => {
     await expect(page.locator('.project-totals')).toContainText('2,950.00')
     await shot(page, 'phone-dark-plans')
     await button(page, '确认支付').tap()
+    await expect(page.locator('.entry-hint')).toContainText('预算支出 | 年度会员 | 预计 ¥150.00')
     await expect(amount(page)).toHaveValue('150.00')
     await expect(button(page, '日常消费')).toHaveAttribute('aria-pressed', 'true')
     await button(page, '关闭记账').click()
@@ -116,7 +117,7 @@ test.describe('手机主动预算管理', () => {
     await expect(page.locator('.metric-grid')).toContainText('6,050.00')
     await button(page, '预算').click()
     await page.getByLabel('查看月份').fill('2026-12')
-    await expect(project(page, '未付保险')).toContainText('到期已释放')
+    await expect(project(page, '未付保险')).toContainText('未付 | 到期已释放')
   })
 
   test('取消直接移除，补记和提前录入付款后按月重复预留', async ({ page }) => {
@@ -143,7 +144,7 @@ test.describe('手机主动预算管理', () => {
     await page.getByRole('button', { name: /日期与重复/ }).click()
     await page.getByLabel('账单日期').fill('2026-12-05')
     await button(page, '保存账单').click()
-    await expect(row).toContainText('实付 ¥138.00 · 12-05')
+    await expect(row).toContainText('预计 ¥150.00 | 实付 ¥138.00 | 12-05')
     await page.reload()
     await expect(page.locator('.project-totals')).toContainText('2,962.00')
     await button(page, '查看账单').click()
@@ -151,6 +152,7 @@ test.describe('手机主动预算管理', () => {
     await page.getByLabel('账单日期').fill('2026-12-20')
     await button(page, '保存修改').click()
     await expect(row).toContainText('待生效')
+    await expect(row).toContainText('预计 ¥150.00 | 12-20 入账 ¥138.00')
     await expect(button(page, '确认支付')).toHaveCount(0)
     await expect(page.locator('.project-totals')).toContainText('2,950.00')
     await page.clock.setFixedTime(new Date('2026-12-20T04:00:00Z'))
@@ -357,7 +359,8 @@ for (const mobile of [true, false]) {
       await expect(page.locator('.balance-forecast')).toContainText('33.34')
       await shot(page, mobile ? 'phone-dark-balancing' : 'desktop-light-balancing')
       await button(page, '保存平账').click()
-      await expect(page.locator('.balance-line')).toContainText('进行中 | 工作日 | 3 天 | 每日扣减')
+      await expect(page.locator('.balance-line')).toContainText('进行中 | 3 天 | 每日扣减')
+      await expect(page.locator('.balance-plans')).toContainText('今日扣减 ¥33.34 | 调整后额度 ¥66.66')
       await button(page, '编辑平账').click()
       await page.getByLabel('待平账金额（元）').fill('40')
       await button(page, '保存平账').click()
@@ -369,8 +372,9 @@ for (const mobile of [true, false]) {
       await expect(page.locator('.metric-grid')).toContainText('66.66')
       await expect(page.locator('.hero-num')).toContainText('1,000.00')
       if (mobile) {
-        expect((await page.locator('.trend').boundingBox())!.y + (await page.locator('.trend').boundingBox())!.height)
-          .toBeLessThanOrEqual((await page.locator('.mobile-nav').boundingBox())!.y)
+        const chart = (await page.locator('.trend').boundingBox())!
+        const nav = (await page.locator('.mobile-nav').boundingBox())!
+        expect(nav.y - chart.y - chart.height).toBeCloseTo(12, 0)
       }
     })
   })

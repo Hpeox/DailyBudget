@@ -218,7 +218,7 @@ export function BalancePlans(props: Props) {
       </div>
       {deduction > 0 && (
         <p className={allowance < 0 ? 'balance-warning' : ''}>
-          {current ? '今日' : date}扣减 <Money value={deduction} /> · 调整后额度 <Money value={allowance} />
+          {current ? '今日' : date}扣减 <Money value={deduction} /> | 调整后额度 <Money value={allowance} />
           {allowance < 0 && '（额度为负）'}
         </p>
       )}
@@ -244,7 +244,7 @@ export function BalancePlans(props: Props) {
               <Money value={total} />
             </div>
             <small>
-              {status}{part.weekdays && ' | 工作日'} | {days} 天 | 每日扣减
+              {status} | {days} 天 | 每日扣减
               {' '}¥{formatMoney(first)}{last !== first && ' 至 ¥' + formatMoney(last)}
             </small>
             <small>{part.start} 至 {until}</small>

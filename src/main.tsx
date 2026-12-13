@@ -133,6 +133,65 @@ function App() {
     setEditor(null)
     navigate(p)
   }
+  const pageHeader = (
+    <>
+      <div className="page-heading">
+        <div>
+          {page === 'overview' && (
+            <div className="eyebrow">
+              {new Intl.DateTimeFormat('zh-CN', {
+                month: 'long',
+                day: 'numeric',
+                weekday: 'long',
+              }).format(new Date(selected + 'T12:00:00'))}
+            </div>
+          )}
+          <h1>{page === 'saving' ? '主动攒钱' : active.label}</h1>
+        </div>
+        <div className="heading-actions">
+          {page !== 'settings' && page !== 'saving' && (
+            <MonthPicker
+              month={page === 'history' ? month : overviewMonth}
+              setMonth={setMonth}
+              min={config?.startMonth}
+              max={page === 'history' ? undefined : today.slice(0, 7)}
+            />
+          )}
+          {page !== 'settings' && (
+            <button className="primary desktop-add" onClick={add}>
+              <Plus size={17} />
+              记一笔
+            </button>
+          )}
+        </div>
+      </div>
+      {help && (
+        <div className="notice-inline help-copy">
+          <strong>如何理解预算</strong>
+          <p>
+            常规收入到释放日计入月预算。扣除预算支出后按整月均摊，累计基准减去日常净支出就是消费盈余。退款抵减消费，已付预算支出只从基准扣一次。愿望单专项从自由预算预留，购买时按实际消费结算。平账只调整当天额度。剩余日均建议将含结转及额外收入的自由余额均摊至今天和月底之间的每一天。
+          </p>
+          <button className="text-btn" onClick={() => setHelp(false)}>
+            收起
+          </button>
+        </div>
+      )}
+      {pwa.waiting && (
+        <div className="notice-inline">
+          新版本已就绪，请先保存当前表单。{' '}
+          <button
+            className="text-btn"
+            onClick={() => {
+              if (!editor) pwa.apply()
+            }}
+            disabled={!!editor}
+          >
+            更新并重新打开
+          </button>
+        </div>
+      )}
+    </>
+  )
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -197,61 +256,7 @@ function App() {
           </div>
         </header>
         <div className="content">
-          <div className="page-heading">
-            <div>
-              {page === 'overview' && (
-                <div className="eyebrow">
-                  {new Intl.DateTimeFormat('zh-CN', {
-                    month: 'long',
-                    day: 'numeric',
-                    weekday: 'long',
-                  }).format(new Date(selected + 'T12:00:00'))}
-                </div>
-              )}
-              <h1>{page === 'saving' ? '主动攒钱' : active.label}</h1>
-            </div>
-            <div className="heading-actions">
-              {page !== 'settings' && page !== 'saving' && (
-                <MonthPicker
-                  month={page === 'history' ? month : overviewMonth}
-                  setMonth={setMonth}
-                  min={config?.startMonth}
-                  max={page === 'history' ? undefined : today.slice(0, 7)}
-                />
-              )}
-              {page !== 'settings' && (
-                <button className="primary desktop-add" onClick={add}>
-                  <Plus size={17} />
-                  记一笔
-                </button>
-              )}
-            </div>
-          </div>
-          {help && (
-            <div className="notice-inline help-copy">
-              <strong>如何理解预算</strong>
-              <p>
-                常规收入到释放日计入月预算。扣除预算支出后按整月均摊，累计基准减去日常净支出就是消费盈余。退款抵减消费，已付预算支出只从基准扣一次。愿望单专项从自由预算预留，购买时按实际消费结算。平账只调整当天额度。剩余日均建议将含结转及额外收入的自由余额均摊至今天和月底之间的每一天。
-              </p>
-              <button className="text-btn" onClick={() => setHelp(false)}>
-                收起
-              </button>
-            </div>
-          )}
-          {pwa.waiting && (
-            <div className="notice-inline">
-              新版本已就绪，请先保存当前表单。{' '}
-              <button
-                className="text-btn"
-                onClick={() => {
-                  if (!editor) pwa.apply()
-                }}
-                disabled={!!editor}
-              >
-                更新并重新打开
-              </button>
-            </div>
-          )}
+          {(page !== 'overview' || !book || dbError) && pageHeader}
           {dbError ? (
             <div role="alert" className="notice-inline">
               {dbError} <button onClick={() => location.reload()}>重试</button>
@@ -260,6 +265,7 @@ function App() {
             <p role="status">正在打开账本…</p>
           ) : page === 'overview' ? (
             <Dashboard
+              header={pageHeader}
               book={book}
               date={selected}
               today={today}
