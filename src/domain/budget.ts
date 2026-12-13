@@ -1,6 +1,6 @@
 import { daysInMonth, validDate } from './calendar'
 import { deductionAt } from './balance'
-import { dueEntries } from './recurrence'
+import { dueEntries, plansForMonth } from './recurrence'
 import type { Entry, ExpensePlan, Ledger, Rule } from './model'
 
 /** A rule schedules a release. Only its dated ledger entry contributes to the budget. */
@@ -41,9 +41,14 @@ function closedAt(item: ExpensePlan, date: string) {
 export function planStates(ledger: Ledger, date: string) {
   const month = date.slice(0, 7)
   const payments = paymentsAt(ledger, date)
-  return ledger.plans
-    .filter((plan) => plan.date.startsWith(month) && plan.date <= date)
-    .map((plan) => ({ plan, payment: payments.get(plan.id), closed: closedAt(plan, date) }))
+  return plansForMonth(ledger, month).flatMap((plan) => {
+    const payment = payments.get(plan.id)
+    const closed = closedAt(plan, date)
+    // A backdated payment takes effect before creation. A cancellation only
+    // removes unpaid plans, since a payment can arrive from another device.
+    if (!payment && (plan.date > date || closed)) return []
+    return [{ plan, payment, closed }]
+  })
 }
 
 /** Releases can spend earlier savings, never the allocation that is still editable on their date.
@@ -96,12 +101,11 @@ function dailyBasis(ledger: Ledger, date: string) {
   let paid = 0
   const excluded = new Set<string>()
   if (started) {
-    for (const { plan, payment, closed } of planStates(ledger, date)) {
-      // A real payment wins even if a cancellation was merged from another device.
+    for (const { plan, payment } of planStates(ledger, date)) {
       if (payment) {
         paid += payment.amount
         excluded.add(payment.id)
-      } else if (!closed) reserved += plan.amount
+      } else reserved += plan.amount
     }
   }
   const base = regularBase - reserved - paid

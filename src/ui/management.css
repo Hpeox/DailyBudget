@@ -100,6 +100,35 @@
   color: var(--text);
   font-size: 16px;
 }
+.monthly-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  align-items: center;
+  justify-content: space-between;
+}
+.monthly-toggle span {
+  width: 40px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--line);
+}
+.monthly-toggle span::after {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.monthly-toggle[aria-checked=true] span {
+  background: var(--accent);
+}
+.monthly-toggle[aria-checked=true] span::after {
+  margin-left: auto;
+  background: var(--panel);
+}
 .project-dialog [role=alert], .management [role=alert], .project-row .section-head span.negative {
   color: var(--danger);
 }

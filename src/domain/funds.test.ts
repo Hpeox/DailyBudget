@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyLedger, entity, type Entry, type Ledger } from './model'
 import { budgetAt, planStates, previewBudget, trendFor, wishStates } from './budget'
 import { increaseSaving, saveAllocation, savingStep, savingsAt, transferFunds } from './funds'
-import { checkPayment, detachPayment, saveTarget } from './targets'
+import { checkPayment, detachPayment, saveTarget, toggleMonthly } from './targets'
 
 const first = '2026-12-01'
 const yesterday = '2026-12-11'
@@ -48,7 +48,7 @@ describe('预算支出', () => {
     expect(budgetAt(closed, tomorrow).reserved).toBe(0)
     const entry = payment(planId, 16000, tomorrow)
     expect(() => checkPayment(closed, plan, entry, tomorrow)).toThrow()
-    expect(() => checkPayment(edited, plan, entry, today)).toThrow()
+    checkPayment(edited, plan, entry, today)
     expect(() => checkPayment(edited, plan, { ...entry, date: next }, next)).toThrow()
     checkPayment(edited, plan, entry, tomorrow)
     const paid = { ...edited, entries: [entry] }
@@ -58,6 +58,64 @@ describe('预算支出', () => {
     expect(budgetAt(detached, today).reserved).toBe(17000)
     expect(budgetAt(detached, tomorrow)).toMatchObject({ reserved: 0, netSpent: 16000 })
     expect(budgetAt(detached, next).remaining).toBe(budgetAt(paid, next).remaining)
+  })
+
+  it('补记早于创建日的付款，历史基准、退款、解除和删除均按实际日期计算', () => {
+    const plan = target(planId, 15000, today)
+    const ledger = saveTarget(book(250000), plan, today)
+    const row = ledger.plans[0]
+    const paid = payment(plan.id, 13800, yesterday)
+    checkPayment(ledger, row, paid, today)
+    const saved = { ...ledger, entries: [paid] }
+    expect(budgetAt(saved, '2026-12-10').base).toBe(250000)
+    expect(budgetAt(saved, yesterday)).toMatchObject({
+      base: 236200, remaining: 236200, dailyNetSpent: 0, reserved: 0,
+    })
+    expect(savingsAt(saved, today).surplus).toBe(Math.floor(236200 / 31))
+    expect(trendFor(saved, yesterday).at(-1)?.netSpent).toBe(0)
+    expect(previewBudget(ledger, paid, today)).toEqual(budgetAt(saved, today))
+    const detached = detachPayment(saved, row, paid, today)
+    expect(planStates(detached, today)).toHaveLength(0)
+    expect(detached.plans[0].closedOn).toBe(today)
+    expect(budgetAt(detached, yesterday).dailyNetSpent).toBe(13800)
+    saved.entries.push(flow('refund', 1800, yesterday, 'refund'))
+    expect(budgetAt(saved, yesterday).remaining).toBe(238000)
+    paid.deleted = true
+    expect(budgetAt(saved, yesterday).reserved).toBe(0)
+    expect(budgetAt(saved, today).reserved).toBe(15000)
+  })
+
+  it('未来付款在到期前按预计数预留，到期后按实付结算', () => {
+    const ledger = saveTarget(book(250000), target(planId, 15000, today), today)
+    const entry = payment(planId, 13800, last)
+    expect(previewBudget(ledger, entry, today)).toEqual(budgetAt(ledger, today))
+    ledger.entries.push(entry)
+    expect(budgetAt(ledger, today)).toMatchObject({ remaining: 235000, reserved: 15000 })
+    expect(budgetAt(ledger, last)).toMatchObject({ remaining: 236200, reserved: 0 })
+    expect(budgetAt(ledger, next).carry).toBe(236200)
+  })
+
+  it('每月独立预留，跳月、调价、停用和取消均保留前期', () => {
+    const once = saveTarget(book(), target(planId, 15000, today), today)
+    expect(planStates(once, next)).toHaveLength(0)
+    const repeating = toggleMonthly(once, once.plans[0], today)
+    const january = planStates(repeating, next)[0].plan
+    expect(january).toMatchObject({ date: next, seriesId: planId, monthly: true })
+    expect(budgetAt(repeating, next)).toMatchObject({ carry: 248000, reserved: 15000 })
+    expect(budgetAt(repeating, '2028-02-29').remaining).toBe(233000)
+    expect(repeating.entries).toHaveLength(0)
+    const edited = saveTarget(repeating, { ...january, amount: 16000 }, next, january)
+    const feb = '2027-02-01'
+    expect(budgetAt(edited, last).reserved).toBe(15000)
+    expect(budgetAt(edited, feb).reserved).toBe(16000)
+    const stopped = toggleMonthly(edited, planStates(edited, next)[0].plan, next)
+    expect(budgetAt(stopped, next).reserved).toBe(16000)
+    expect(budgetAt(stopped, feb).reserved).toBe(0)
+    const cancelled = saveTarget(repeating, { ...january, closedOn: next }, next, january)
+    expect(planStates(cancelled, next)).toHaveLength(0)
+    expect(planStates(cancelled, feb)).toHaveLength(0)
+    expect(budgetAt(cancelled, last).reserved).toBe(15000)
+    expect(() => toggleMonthly(cancelled, january, next)).toThrow()
   })
 
   it.each([13800, 16000])('预计 150 元，实付 %i 分只改变差额', (amount) => {

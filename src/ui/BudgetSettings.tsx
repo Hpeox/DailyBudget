@@ -71,7 +71,8 @@ function ConfigForm({ book, today, save, notify }: SettingsProps) {
         if (!config && prev) throw Error('预算已在其他窗口设置，请重新打开设置。')
         if (b.entries.some((e) => !e.deleted && e.date.slice(0, 7) < start))
           throw Error('起始月份须包含已有流水，请选择更早的月份。')
-        if ([...b.plans, ...b.wishes].some(item => !item.deleted && item.date.slice(0, 7) < start))
+        if (b.plans.some(plan => !plan.deleted && (!plan.closedOn || plan.monthly) && plan.date.slice(0, 7) < start) ||
+            b.wishes.some(wish => !wish.deleted && wish.date.slice(0, 7) < start))
           throw Error('起始月份须包含已有预算支出和愿望。')
         const stamp = nextTimestamp(b.configs.find((c) => c.id === 'budget')?.updatedAt)
         const row = {

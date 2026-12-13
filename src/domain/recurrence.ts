@@ -1,8 +1,38 @@
 import { addMonths, occurrenceDate, validDate } from './calendar'
-import { entity, nextTimestamp, type Entry, type Ledger, type Rule } from './model'
+import { entity, nextTimestamp, type Entry, type ExpensePlan, type Ledger, type Rule } from './model'
 
 export const periodId = (ruleId: string, month: string) => 'period:' + ruleId + ':' + month
 export const ruleRevisionId = (ruleId: string, month: string) => 'rule:' + ruleId + ':' + month
+export const monthlyPlanId = (seriesId: string, month: string) => seriesId + ':' + month
+
+/** Derive untouched months from the latest plan in a series. Only an edit or
+ * payment needs a stored occurrence, so opening the app never books a charge. */
+export function plansForMonth(ledger: Ledger, month: string): ExpensePlan[] {
+  const latest = new Map<string, ExpensePlan>()
+  for (const plan of ledger.plans) {
+    if (plan.date.slice(0, 7) > month) continue
+    const seriesId = plan.seriesId ?? plan.id
+    const previous = latest.get(seriesId)
+    if (!previous || previous.date < plan.date) latest.set(seriesId, plan)
+  }
+  const plans: ExpensePlan[] = []
+  for (const [seriesId, plan] of latest) {
+    if (plan.date.startsWith(month)) {
+      plans.push(plan)
+    } else if (plan.monthly && !plan.deleted) {
+      plans.push({
+        ...entity(monthlyPlanId(seriesId, month), plan.updatedAt),
+        name: plan.name,
+        amount: plan.amount,
+        tagIds: plan.tagIds,
+        monthly: true,
+        seriesId,
+        date: month + '-01',
+      })
+    }
+  }
+  return plans
+}
 
 /** Deletion ends the series even if a different device later supplies a scheduled revision. */
 export function deletedSeries(rules: Rule[], throughMonth?: string) {

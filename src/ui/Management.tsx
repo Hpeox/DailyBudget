@@ -4,7 +4,7 @@ import {
   budgetAt, entity, formatMoney, parseMoney, planStates, savingsAt, todayLocal, transferFunds,
   type Entry, type ExpensePlan, type Ledger,
 } from '../domain'
-import { assertTarget, detachPayment, saveTarget } from '../domain/targets'
+import { assertTarget, detachPayment, saveTarget, toggleMonthly } from '../domain/targets'
 import { Money } from './common'
 import { BalancePlans } from './BalancePlans'
 import { Savings, Progress } from './Savings'
@@ -34,6 +34,7 @@ function ProjectDialog({ book, today, save, section, edit, close }: ManagementPr
   const [day] = useState(today)
   const [name, setName] = useState(item?.name ?? '')
   const [tagIds, setTags] = useState(item?.tagIds ?? [])
+  const [monthly, setMonthly] = useState(item?.monthly ?? false)
   const [text, setText] = useState(item && !transfer ? formatMoney(item.amount).replaceAll(',', '') : '')
   const [release, setRelease] = useState(false)
   const [error, setError] = useState('')
@@ -61,7 +62,9 @@ function ProjectDialog({ book, today, save, section, edit, close }: ManagementPr
           return transferFunds(latest, item.id, release ? -amount : amount, day, todayLocal(), id)
         }
         const row = item ?? { ...entity((isPlan ? 'plan:' : 'wish:') + id), date: day }
-        return saveTarget(latest, { ...row, amount, name: name.trim(), tagIds }, day, item)
+        const target = { ...row, amount, name: name.trim(), tagIds }
+        return saveTarget(latest, isPlan && (monthly || item?.monthly)
+          ? { ...target, monthly } : target, day, item)
       })
       close()
     } catch (cause) {
@@ -94,6 +97,15 @@ function ProjectDialog({ book, today, save, section, edit, close }: ManagementPr
         </label>
         {text && !amount && <p role="alert">请输入正数，最多两位小数。</p>}
         {transfer && amount !== null && amount > limit && <p role="alert">金额超过当前上限。</p>}
+        {isPlan && (
+          <div>
+            <button className="monthly-toggle" type="button" role="switch"
+              aria-checked={monthly} onClick={() => setMonthly(!monthly)}>
+              每月重复 <span aria-hidden="true" />
+            </button>
+            <p>{monthly ? '每月 1 日按预计金额预留，支付时手动确认。' : '仅本月预留，月底未付自动释放。'}</p>
+          </div>
+        )}
         {!transfer && (
           <div className="project-tags">
             {book.tags.filter(tag => !tag.deleted).map(tag =>
@@ -120,12 +132,32 @@ function Projects(props: ManagementProps) {
   const metrics = budgetAt(book, date)
   const caps = savingsAt(book, date)
   const states = isPlan ? planStates(book, date) : caps.wishes
+  const scheduled = new Map<string, Entry>()
+  if (isPlan && !past) {
+    for (const entry of book.entries) {
+      if (entry.paymentFor && !entry.deleted && entry.date > today)
+        scheduled.set(entry.paymentFor, entry)
+    }
+  }
   const totals = isPlan
     ? [['常规月预算', metrics.regularBase], ['待付预留', metrics.reserved], ['日常月基准', metrics.base]] as const
     : [['专项资金', metrics.earmarked], ['自由预算', metrics.remaining], ['可普通划转', caps.ordinaryCap]] as const
 
+  async function changeSchedule(item: ExpensePlan) {
+    const message = item.monthly ? '从下月起停止重复？本月账单和预留将保留。'
+      : '从下月起，每月 1 日按预计金额预留，支付时手动确认。开启每月重复？'
+    if (!confirm(message)) return
+    try {
+      await save(latest => toggleMonthly(latest, item, todayLocal()))
+    } catch (cause) {
+      notify((cause as Error).message)
+    }
+  }
+
   async function end(item: ExpensePlan, payment?: Entry) {
-    const message = payment ? '解除关联并结束计划？这笔账单将作为普通支出保留。'
+    const message = payment ? '解除关联并移除计划？这笔账单将作为普通支出保留。'
+      : item.monthly ? '移除「' + item.name + '」并停止每月重复？本月预留将退回自由预算。'
+      : isPlan ? '取消并移除「' + item.name + '」？预留金额将退回自由预算。'
       : '取消「' + item.name + '」并释放剩余预留？'
     if (!confirm(message)) return
     try {
@@ -165,16 +197,20 @@ function Projects(props: ManagementProps) {
           const wish = 'wish' in state ? state : undefined
           const item = 'plan' in state ? state.plan : state.wish
           const { payment, closed } = state
-          const active = !closed && !payment && !past
-          const status = payment ? (isPlan ? '已支付' : '已购买') : closed ? '已取消'
+          const upcoming = scheduled.get(item.id)
+          const linked = payment ?? upcoming
+          const active = !closed && !linked && !past
+          const status = upcoming ? '待生效' : payment ? (isPlan ? '已支付' : '已购买') : closed ? '已取消'
             : isPlan ? (past ? '未付 · 到期已释放' : '待支付') : '攒钱中'
           return (
             <article key={item.id} className="project-row">
               <div className="section-head"><h3>{item.name}</h3><span>{status}</span></div>
               <div className="project-detail">
+                {item.monthly && !closed && <>每月重复 · </>}
                 {wish && !payment && !closed ? <>已攒 ¥{formatMoney(wish.saved)} / ¥{formatMoney(item.amount)}</>
                   : <>预计 ¥{formatMoney(item.amount)}</>}
                 {payment && <> · 实付 ¥{formatMoney(payment.amount)} · {payment.date.slice(5)}</>}
+                {upcoming && <> · {upcoming.date.slice(5)} 入账 ¥{formatMoney(upcoming.amount)}</>}
               </div>
               {wish && !payment && !closed && <Progress original={wish.saved} added={0} target={item.amount} />}
               {wish?.conflict && <p className="negative">合并后划回超过当时余额，超出部分未释放。</p>}
@@ -188,10 +224,15 @@ function Projects(props: ManagementProps) {
                   <button className="text-btn" onClick={() => setEdit({ item })}>编辑</button>
                   <button className="text-btn muted" onClick={() => void end(item)}>取消项目</button>
                 </>}
-                {payment && <>
-                  <button className="text-btn" onClick={() => onEdit(payment)}>查看账单</button>
-                  {isPlan && <button className="text-btn muted" onClick={() => void end(item, payment)}>解除关联</button>}
+                {linked && <>
+                  <button className="text-btn" onClick={() => onEdit(linked)}>查看账单</button>
+                  {isPlan && <button className="text-btn muted" onClick={() => void end(item, linked)}>解除关联</button>}
                 </>}
+                {isPlan && !past && !closed && (
+                  <button className="text-btn" onClick={() => void changeSchedule(item)}>
+                    {item.monthly ? '停止重复' : '每月重复'}
+                  </button>
+                )}
               </div>
             </article>
           )

@@ -5,6 +5,7 @@ import {
   budgetAt,
   emptyLedger,
   entity,
+  planStates,
   ruleRevisionId,
   savingsAt,
   transferFunds,
@@ -12,6 +13,7 @@ import {
   type Ledger,
 } from '../domain'
 import { LedgerStore } from './database'
+import { checkPayment, toggleMonthly } from '../domain/targets'
 import { fingerprint, mergeLedgers, parseLedger } from './snapshot'
 import { synchronize, type Drive, type RemoteFile } from './sync'
 
@@ -469,6 +471,28 @@ describe('备份、合并与数据库升级', () => {
     const freed = transferFunds(resolved, 'wish:b', -1000, date, date, 'return-c')
     const next = transferFunds(freed, wish.id, 1000, date, date, 'new')
     expect(budgetAt(next, date).remaining).toBe(0)
+  })
+
+  it('补记旧日期与每月预留可导入，异端付款归入同一期，停用保留实付', () => {
+    const initial = toggleMonthly(managedBook(), plan, date)
+    initial.entries.push({ ...payment(plan.id), date: '2026-01-02' })
+    const restored = parseLedger(JSON.stringify(initial))
+    const february = '2026-02-01'
+    const occurrence = planStates(restored, february)[0].plan
+    const entry = { ...payment(occurrence.id), date: february }
+    const paid = checkPayment(restored, occurrence, entry, february)
+    paid.entries = [...paid.entries, entry]
+    const second = parseLedger(JSON.stringify(paid))
+    second.entries[1] = { ...entry, updatedAt: later, amount: 1700 }
+    const merged = mergeLedgers(second, paid)
+    expect(merged.plans).toHaveLength(2)
+    expect(merged.entries).toHaveLength(2)
+    expect(budgetAt(merged, february)).toMatchObject({ reserved: 0, base: -1700 })
+    expect(budgetAt(merged, '2026-03-01').reserved).toBe(plan.amount)
+    const stopped = toggleMonthly(restored, occurrence, february)
+    const synced = mergeLedgers(merged, stopped)
+    expect(budgetAt(synced, february).netSpent).toBe(1700)
+    expect(budgetAt(synced, '2026-03-01').reserved).toBe(0)
   })
 
   it('两端各确认一次相同的计划与愿望，按确定性编号只结算一次', () => {

@@ -55,6 +55,8 @@ export interface ExpensePlan extends Entity {
   amount: number
   tagIds: string[]
   closedOn?: string
+  monthly?: boolean
+  seriesId?: string
 }
 
 export type Wish = ExpensePlan

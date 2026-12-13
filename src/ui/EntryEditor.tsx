@@ -293,7 +293,7 @@ export function EntryEditor({
             ),
           }
         }
-        if (target) checkPayment(latest, target, draft!.candidate, todayLocal())
+        const prepared = target ? checkPayment(latest, target, draft!.candidate, todayLocal()) : latest
         const currentStart = latest.configs.find(
           (item) => item.id === 'budget' && !item.deleted,
         )?.startMonth
@@ -319,7 +319,7 @@ export function EntryEditor({
         const saved = { ...draft!.candidate, tagIds: ids, updatedAt: now }
         const rule = draft!.rule
         const next = {
-          ...latest,
+          ...prepared,
           tags,
           entries: [...latest.entries.filter((item) => item.id !== saved.id), saved],
           rules: rule ? [...latest.rules, { ...rule, updatedAt: now, tagIds: ids }] : latest.rules,
@@ -363,7 +363,9 @@ export function EntryEditor({
           {target ? (
             <p className="entry-hint">
               {isWish ? '愿望单' : '预算支出'} · {target.name} · 预计 ¥{formatMoney(target.amount)}
-              {payment && preview && (
+              {!isWish && preview && date > today ? (
+                <span className="payment-impact">付款将在 {date} 生效，此前按预计金额预留。</span>
+              ) : payment && preview && (
                 <span className="payment-impact">
                   结算后自由预算 ¥{formatMoney(preview.remaining)}（变化 {preview.remaining > baseline.remaining ? '+' : ''}{formatMoney(preview.remaining - baseline.remaining)}）
                 </span>
@@ -575,7 +577,7 @@ export function EntryEditor({
           {deleting ? (
             <div className="entry-confirm" role="group" aria-label="确认删除">
               <p>删除这笔账单？{entry?.ruleId && '这一期不会再次生成。'}
-                {target && (target.closedOn ? '项目将回到已取消状态。' : isWish
+                {target && (target.closedOn ? (isWish ? '愿望将回到已取消状态。' : '已取消的计划将从列表移除。') : isWish
                   ? '愿望将重新开放并恢复专项资金。' : '计划将恢复待支付，跨月则按到期未付处理。')}
               </p>
               <button

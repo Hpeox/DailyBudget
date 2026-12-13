@@ -1,4 +1,4 @@
-import { effectiveDays, emptyLedger, periodId, ruleRevisionId, validDate, validMonth } from '../domain'
+import { effectiveDays, emptyLedger, monthlyPlanId, periodId, ruleRevisionId, validDate, validMonth } from '../domain'
 import type { Entity, Ledger } from '../domain'
 
 const legacyKeys = ['entries', 'rules', 'tags', 'configs', 'adjustments'] as const
@@ -23,7 +23,7 @@ const fields: Record<Collection, string[]> = {
   tags: ['name'],
   configs: ['startMonth', 'openingBalance'],
   adjustments: ['month', 'amount'],
-  plans: targetFields,
+  plans: [...targetFields, 'monthly', 'seriesId'],
   wishes: targetFields,
   transfers: ['date', 'wishId', 'amount'],
   allocations: ['date', 'amounts'],
@@ -109,6 +109,10 @@ function validRecord(key: Collection, r: Record<string, unknown>): boolean {
         r.id.startsWith(key === 'plans' ? 'plan:' : 'wish:') &&
         id(r.id.slice(5)) &&
         date(r.date) &&
+        (r.monthly === undefined || typeof r.monthly === 'boolean') &&
+        (r.seriesId === undefined ||
+          (id(r.seriesId) && r.date.endsWith('-01') &&
+            r.id === monthlyPlanId(r.seriesId, r.date.slice(0, 7)))) &&
         id(r.name) &&
         positive(r.amount) &&
         Array.isArray(r.tagIds) &&
@@ -169,6 +173,12 @@ function validRecord(key: Collection, r: Record<string, unknown>): boolean {
 function validateLinks(book: Ledger, sources: Ledger[] = [book]) {
   const wishes = new Map(book.wishes.map((wish) => [wish.id, wish]))
   const plans = new Map(book.plans.map((plan) => [plan.id, plan]))
+  for (const plan of book.plans) {
+    if (!plan.seriesId) continue
+    const root = plans.get(plan.seriesId)
+    if (!root || root.seriesId || root.date >= plan.date)
+      throw new Error('每月预算支出缺少有效的起始项目。')
+  }
   const requireWish = (wishId: string, date: string) => {
     const wish = wishes.get(wishId)
     if (!wish || wish.date > date) throw new Error('专项资金缺少对应日期的愿望项目。')
@@ -183,7 +193,7 @@ function validateLinks(book: Ledger, sources: Ledger[] = [book]) {
     const target = plan ?? wishes.get(entry.paymentFor)
     if (
       !target ||
-      target.date > entry.date ||
+      (!plan && target.date > entry.date) ||
       (target.deleted && !entry.deleted) ||
       (plan && plan.date.slice(0, 7) !== entry.date.slice(0, 7))
     ) throw new Error('关联付款缺少有效项目或付款日期超出范围。')
