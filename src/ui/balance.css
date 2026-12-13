@@ -55,7 +55,7 @@
 }
 .balance-forecast > small,
 .balance-forecast footer,
-.balance-line small {
+.balance-line > small {
   display: block;
   color: var(--muted);
   font-size: 12px;
@@ -86,7 +86,7 @@
 }
 .balance-line .money {
   flex: none;
-  max-width: 50%;
+  white-space: nowrap;
 }
 .balance-line .form-actions {
   justify-content: flex-end;

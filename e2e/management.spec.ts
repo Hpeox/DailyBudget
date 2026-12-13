@@ -46,6 +46,22 @@ async function deletePayment(page: Page) {
 test.describe('手机主动预算管理', () => {
   test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true })
 
+  test('平账卡片省略自然日，货币符号与总额同一行', async ({ page }) => {
+    await start(page, true)
+    await button(page, '主动平账').click()
+    await button(page, '新增平账').click()
+    await page.getByLabel('待平账金额（元）').fill('30')
+    await page.getByLabel('开始日期').fill('2026-12-10')
+    await page.getByLabel('有效天数').fill('5')
+    await button(page, '保存平账').click()
+    const card = page.locator('.balance-line')
+    await expect(card).toContainText('进行中 | 5 天 | 每日扣减 ¥6.00')
+    const total = card.locator('.money')
+    await expect(total).toHaveText('¥30.00')
+    expect(await total.evaluate(el => el.clientHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))).toBe(true)
+    await shot(page, 'phone-dark-balance-card')
+  })
+
   test('预算支出付款、修改、删除、解除和历史到期', async ({ page }) => {
     await start(page, true)
     const nav = page.locator('.mobile-nav')
@@ -341,7 +357,7 @@ for (const mobile of [true, false]) {
       await expect(page.locator('.balance-forecast')).toContainText('33.34')
       await shot(page, mobile ? 'phone-dark-balancing' : 'desktop-light-balancing')
       await button(page, '保存平账').click()
-      await expect(page.locator('.balance-line')).toContainText('进行中')
+      await expect(page.locator('.balance-line')).toContainText('进行中 | 工作日 | 3 天 | 每日扣减')
       await button(page, '编辑平账').click()
       await page.getByLabel('待平账金额（元）').fill('40')
       await button(page, '保存平账').click()

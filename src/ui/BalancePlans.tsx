@@ -244,7 +244,7 @@ export function BalancePlans(props: Props) {
               <Money value={total} />
             </div>
             <small>
-              {status} · {part.weekdays ? '工作日' : '自然日'} · {days} 天 · 每日扣减
+              {status}{part.weekdays && ' | 工作日'} | {days} 天 | 每日扣减
               {' '}¥{formatMoney(first)}{last !== first && ' 至 ¥' + formatMoney(last)}
             </small>
             <small>{part.start} 至 {until}</small>
