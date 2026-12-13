@@ -11,9 +11,11 @@ import {
   periodId,
   previewBudget,
   ruleRevisionId,
+  todayLocal,
   validDate,
 } from '../domain'
-import type { Entry, EntryType, Ledger, Rule, Tag } from '../domain'
+import type { Entry, EntryType, ExpensePlan, Ledger, Rule, Tag } from '../domain'
+import { checkPayment, findTarget, paymentDateError } from '../domain/targets'
 import { EntrySplit } from './EntrySplit'
 import './editor.css'
 
@@ -21,6 +23,7 @@ export interface EntryEditorProps {
   ledger: Ledger
   today: string
   entry?: Entry
+  payment?: ExpensePlan
   initialDate?: string
   onSave: (update: (latest: Ledger) => Ledger) => Promise<unknown>
   onClose: () => void
@@ -45,6 +48,7 @@ function checkUnchanged(latest: Ledger, original: Entry | undefined, id: string)
       current.date !== original.date ||
       current.note !== original.note ||
       current.planned !== original.planned ||
+      current.paymentFor !== original.paymentFor ||
       current.tagIds.length !== original.tagIds.length ||
       current.tagIds.some((tag, i) => tag !== original.tagIds[i]))
   if (
@@ -88,15 +92,22 @@ export function EntryEditor({
   ledger,
   today,
   entry,
+  payment,
   initialDate,
   onSave,
   onClose,
 }: EntryEditorProps) {
   const [type, setType] = useState<EntryType>(entry?.type ?? 'expense')
-  const [amountText, setAmountText] = useState(entry ? amountForInput(entry.amount) : '')
+  const [target] = useState(() => payment ?? (entry?.paymentFor ? findTarget(ledger, entry.paymentFor) : undefined))
+  const [previousPayment] = useState(() => payment && ledger.entries.find(e => e.id === 'payment:' + payment.id))
+  const isWish = target?.id.startsWith('wish:')
+  const [amountText, setAmountText] = useState(() => {
+    const source = entry ?? target
+    return source ? amountForInput(source.amount) : ''
+  })
   const [date, setDate] = useState(entry?.date ?? initialDate ?? today)
-  const [note, setNote] = useState(entry?.note ?? '')
-  const [tagIds, setTagIds] = useState<string[]>(entry?.tagIds ?? [])
+  const [note, setNote] = useState(entry?.note ?? target?.name ?? '')
+  const [tagIds, setTagIds] = useState<string[]>(entry?.tagIds ?? target?.tagIds ?? [])
   const [draftTags, setDraftTags] = useState<Tag[]>([])
   const [newTag, setNewTag] = useState('')
   const [addingTag, setAddingTag] = useState(false)
@@ -123,7 +134,7 @@ export function EntryEditor({
     ? '请选择有效日期。'
     : startMonth && month < startMonth
       ? '此日期早于预算起始月，请先在设置中调整起始月份。'
-      : ''
+      : target ? paymentDateError(target, date, today) : ''
   const amount = parseMoney(amountText)
   const amountError =
     amountText && (amount === null || amount <= 0) ? '请输入大于零的金额，最多两位小数。' : ''
@@ -135,7 +146,7 @@ export function EntryEditor({
     !entry && type === 'income' ? planOptions.find((rule) => rule.ruleId === planId) : undefined
   const planUnavailable = !entry && type === 'income' && !!planId && !selectedPlan
   const newRepeat = !entry && repeat && type !== 'refund' && !selectedPlan
-  const original = entry ?? (selectedPlan ? linkedOriginal : undefined)
+  const original = entry ?? previousPayment ?? (selectedPlan ? linkedOriginal : undefined)
   const ruleDay =
     scheduleDay === 'last'
       ? 'last'
@@ -174,7 +185,7 @@ export function EntryEditor({
   const draft = useMemo(() => {
     if (amount === null || amount <= 0 || dateError || planUnavailable) return null
     const ruleId = entry?.ruleId ?? selectedPlan?.ruleId ?? (newRepeat ? newRuleId : undefined)
-    const id = entry?.id ?? (ruleId ? periodId(ruleId, month) : newEntryId)
+    const id = target ? 'payment:' + target.id : entry?.id ?? (ruleId ? periodId(ruleId, month) : newEntryId)
     const metadata = original ?? entity(id)
     const candidate: Entry = {
       ...metadata,
@@ -185,6 +196,7 @@ export function EntryEditor({
       note: note.trim(),
       tagIds,
       deleted: false,
+      ...(target && { paymentFor: target.id }),
       ...(ruleId && {
         ruleId,
         period: entry?.period ?? month,
@@ -220,6 +232,7 @@ export function EntryEditor({
     planUnavailable,
     ruleDay,
     selectedPlan,
+    target,
     tagIds,
     type,
   ])
@@ -269,6 +282,8 @@ export function EntryEditor({
       await onSave((latest) => {
         const id = remove ? entry!.id : draft!.candidate.id
         checkUnchanged(latest, original, id)
+        if (payment && previousPayment && !previousPayment.deleted)
+          throw Error('已付款，请重新打开关联账单。')
         const now = nextTimestamp(original?.updatedAt)
         if (remove) {
           return {
@@ -278,6 +293,7 @@ export function EntryEditor({
             ),
           }
         }
+        if (target) checkPayment(latest, target, draft!.candidate, todayLocal())
         const currentStart = latest.configs.find(
           (item) => item.id === 'budget' && !item.deleted,
         )?.startMonth
@@ -332,7 +348,7 @@ export function EntryEditor({
     >
       <div className="entry-sheet" aria-busy={busy}>
         <header className="entry-header">
-          <h2 id="entry-title">{entry ? '编辑账单' : '记一笔'}</h2>
+          <h2 id="entry-title">{entry ? '编辑账单' : target ? (isWish ? '购买愿望' : '确认支付') : '记一笔'}</h2>
           <button
             className="entry-icon-button"
             type="button"
@@ -344,7 +360,16 @@ export function EntryEditor({
           </button>
         </header>
         <div className="entry-scroll">
-          <div className="entry-types" role="group" aria-label="流水类型">
+          {target ? (
+            <p className="entry-hint">
+              {isWish ? '愿望单' : '预算支出'} · {target.name} · 预计 ¥{formatMoney(target.amount)}
+              {payment && preview && (
+                <span className="payment-impact">
+                  结算后自由预算 ¥{formatMoney(preview.remaining)}（变化 {preview.remaining > baseline.remaining ? '+' : ''}{formatMoney(preview.remaining - baseline.remaining)}）
+                </span>
+              )}
+            </p>
+          ) : <div className="entry-types" role="group" aria-label="流水类型">
             {entryTypes.map((item) => (
               <button
                 type="button"
@@ -362,7 +387,7 @@ export function EntryEditor({
                 {typeLabels[item]}
               </button>
             ))}
-          </div>
+          </div>}
           <div className="entry-amount-label">
             <label htmlFor="entry-amount">金额</label>
             <button
@@ -501,7 +526,7 @@ export function EntryEditor({
                 账单日期
                 <input type="date" value={date} onChange={(e) => changeDate(e.target.value)} />
               </label>
-              {!entry && type !== 'refund' && !selectedPlan && (
+              {!entry && !target && type !== 'refund' && !selectedPlan && (
                 <label className="entry-check">
                   <input
                     type="checkbox"
@@ -549,7 +574,10 @@ export function EntryEditor({
         <footer className="entry-footer">
           {deleting ? (
             <div className="entry-confirm" role="group" aria-label="确认删除">
-              <p>删除这笔账单？{entry?.ruleId && '这一期不会再次生成。'}</p>
+              <p>删除这笔账单？{entry?.ruleId && '这一期不会再次生成。'}
+                {target && (target.closedOn ? '项目将回到已取消状态。' : isWish
+                  ? '愿望将重新开放并恢复专项资金。' : '计划将恢复待支付，跨月则按到期未付处理。')}
+              </p>
               <button
                 type="button"
                 className="entry-small-button"
@@ -570,7 +598,8 @@ export function EntryEditor({
           ) : (
             <>
               <div className="entry-preview" aria-label="保存后预算预览" aria-live="polite">
-                <p>保存后预算预览</p>
+                <p>保存后预算预览{preview && preview.deduction > 0 &&
+                  ' · 平账后今日剩余 ¥' + formatMoney(preview.todayRemaining)}</p>
                 <PreviewMetric
                   title="今日累计可用额度"
                   value={preview?.available}

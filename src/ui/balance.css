@@ -1,0 +1,96 @@
+.balance-form,
+.balance-forecast {
+  max-width: 780px;
+}
+.balance-form {
+  padding-bottom: 16px;
+}
+.balance-form .fields label {
+  min-width: 0;
+}
+.balance-form input[type="date"] {
+  padding-inline: 6px;
+  font-size: 13px;
+}
+.balance-mode {
+  display: flex;
+  align-self: end;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+}
+.balance-mode button {
+  flex: 1;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 4px;
+  min-height: 40px;
+  border-radius: 5px;
+}
+.balance-mode button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+.balance-forecast {
+  background: var(--surface);
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.balance-forecast > div {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  text-align: right;
+  padding: 3px 0;
+}
+.balance-forecast > div > :first-child {
+  text-align: left;
+  width: 6.5em;
+}
+.balance-forecast > div:first-child {
+  color: var(--muted);
+}
+.balance-forecast > small,
+.balance-forecast footer,
+.balance-line small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.balance-forecast > small {
+  margin-top: 8px;
+}
+.balance-forecast footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.balance-plans .balance-warning {
+  color: var(--danger);
+}
+.balance-line {
+  padding: 13px 0 8px;
+  border-top: 1px solid var(--line);
+}
+.balance-line .section-head {
+  align-items: baseline;
+  gap: 10px;
+}
+.balance-line strong,
+.balance-plans .money {
+  overflow-wrap: anywhere;
+}
+.balance-line .money {
+  flex: none;
+  max-width: 50%;
+}
+.balance-line .form-actions {
+  justify-content: flex-end;
+}
+.balance-line button:last-child {
+  color: var(--muted);
+}

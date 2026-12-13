@@ -174,7 +174,7 @@ function DataSettings({
           </h2>
           <span className="chip">{device.account ? '已绑定' : '未连接'}</span>
         </div>
-        <p>手动同步到 Google Drive 的应用专属目录。连接前请确认当前账本属于所选账号。</p>
+        <p>手动同步到 Google Drive 的应用专属目录。同步会升级旧版账本，请先更新其他设备的应用并关闭旧标签页。</p>
         <dl className="data-info">
           <div>
             <dt>绑定账号</dt>
@@ -239,7 +239,7 @@ function DataSettings({
           账本备份
         </h2>
         <p>
-          JSON 包含所有流水、规则、标签、预算设置和删除记录。导入时按 ID 合并，同一记录取较新版本。
+          JSON 包含流水、规则、标签、预算设置、预算项目、资金分配和平账历史及删除记录。支持导入旧版备份，导出使用账本格式 v2。
         </p>
         <div className="form-actions">
           <button

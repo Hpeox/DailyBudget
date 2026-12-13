@@ -671,6 +671,12 @@ main {
 .breakdown .money {
   font-weight: 550;
 }
+@media (min-width: 761px) {
+  .breakdown.compact dl div {
+    padding-block: 3px;
+    font-size: 13px;
+  }
+}
 .recent .section-head {
   margin-bottom: 8px;
 }
@@ -1078,7 +1084,8 @@ main {
     padding: 6px 0;
   }
   .mobile-nav {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr 1fr minmax(64px, 1.2fr) 1fr 1fr;
     background: var(--sidebar);
     border-top: 1px solid var(--line);
     position: fixed;
@@ -1091,7 +1098,7 @@ main {
     z-index: 4;
   }
   .mobile-nav button {
-    min-width: 65px;
+    min-width: 0;
     min-height: 44px;
     color: var(--muted);
     font-size: 10px;
@@ -1105,10 +1112,9 @@ main {
     color: var(--accent);
   }
   .mobile-nav .quick-add {
-    flex-direction: row;
-    gap: 6px;
-    min-width: 112px;
-    padding: 0 16px;
+    padding: 0;
+    width: min(100%, 84px);
+    justify-self: center;
     border-radius: 12px;
     background: var(--action);
     color: var(--on-action);

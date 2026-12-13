@@ -9,10 +9,12 @@ import {
   PanelLeft,
   Plus,
   Settings2,
+  WalletCards,
   X,
 } from 'lucide-react'
 import { store, type DeviceState } from './data'
-import { todayLocal, dueEntries, daysInMonth, type Ledger, type Entry } from './domain'
+import { todayLocal, dueEntries, daysInMonth, type Ledger, type Entry, type ExpensePlan } from './domain'
+import { Management } from './ui/Management'
 import { Dashboard } from './ui/Dashboard'
 import { History } from './ui/History'
 import { Settings } from './ui/Settings'
@@ -24,12 +26,16 @@ import './ui/app.css'
 
 const destinations = [
   { id: 'overview', label: '预算概览', icon: LayoutDashboard },
+  { id: 'budget', label: '预算管理', icon: WalletCards },
   { id: 'history', label: '历史账单', icon: BookOpen },
   { id: 'settings', label: '应用设置', icon: Settings2 },
 ] as const
-type Page = (typeof destinations)[number]['id']
-const pageFromHash = (): Page =>
-  destinations.find((d) => d.id === location.hash.slice(1))?.id ?? 'overview'
+type Page = (typeof destinations)[number]['id'] | 'wishlist' | 'saving' | 'balancing'
+function pageFromHash(): Page {
+  const id = location.hash.slice(1)
+  if (id === 'wishlist' || id === 'saving' || id === 'balancing') return id
+  return destinations.find(d => d.id === id)?.id ?? 'overview'
+}
 function fillDue(b: Ledger, day = todayLocal()) {
   const additions = dueEntries(b, day)
   return additions.length ? { ...b, entries: [...b.entries, ...additions] } : b
@@ -40,7 +46,7 @@ function App() {
   const [today, setToday] = useState(todayLocal),
     [month, setMonth] = useState(today.slice(0, 7))
   const [page, setPage] = useState<Page>(pageFromHash),
-    [editor, setEditor] = useState<Entry | 'new' | null>(null)
+    [editor, setEditor] = useState<Entry | 'new' | { payment: ExpensePlan } | null>(null)
   const [message, setMessage] = useState(''),
     [dbError, setDbError] = useState(''),
     [help, setHelp] = useState(false)
@@ -97,6 +103,7 @@ function App() {
   }, [book, today, notify])
   useEffect(() => {
     const change = () => {
+      setEditor(null)
       setPage(pageFromHash())
       window.scrollTo(0, 0)
     }
@@ -120,7 +127,8 @@ function App() {
   const overviewMonth = month > today.slice(0, 7) ? today.slice(0, 7) : month
   const selected =
     overviewMonth === today.slice(0, 7) ? today : overviewMonth + '-' + daysInMonth(overviewMonth)
-  const active = destinations.find((n) => n.id === page)!
+  const management = page === 'wishlist' || page === 'saving' || page === 'balancing' || page === 'budget'
+  const active = destinations.find((n) => n.id === (management ? 'budget' : page))!
   const goto = (p: Page) => {
     setEditor(null)
     navigate(p)
@@ -140,7 +148,7 @@ function App() {
           {destinations.map((d) => (
             <button
               key={d.id}
-              aria-current={page === d.id ? 'page' : undefined}
+              aria-current={active.id === d.id ? 'page' : undefined}
               onClick={() => goto(d.id)}
             >
               <d.icon size={18} />
@@ -200,15 +208,15 @@ function App() {
                   }).format(new Date(selected + 'T12:00:00'))}
                 </div>
               )}
-              <h1>{active.label}</h1>
+              <h1>{page === 'saving' ? '主动攒钱' : active.label}</h1>
             </div>
             <div className="heading-actions">
-              {page !== 'settings' && (
+              {page !== 'settings' && page !== 'saving' && (
                 <MonthPicker
-                  month={page === 'overview' ? overviewMonth : month}
+                  month={page === 'history' ? month : overviewMonth}
                   setMonth={setMonth}
                   min={config?.startMonth}
-                  max={page === 'overview' ? today.slice(0, 7) : undefined}
+                  max={page === 'history' ? undefined : today.slice(0, 7)}
                 />
               )}
               {page !== 'settings' && (
@@ -223,7 +231,7 @@ function App() {
             <div className="notice-inline help-copy">
               <strong>如何理解预算</strong>
               <p>
-                常规收入到释放日计入月预算，并按整月天数均摊。累计消费盈余用截至所选日的生效预算重算本月参考进度，再减去同期净支出（支出减退款）。累计可用额度还包含期初结转和额外收入；剩余日均建议将剩余总预算均摊至今天和月底之间的每一天。
+                常规收入到释放日计入月预算。扣除预算支出后按整月均摊，累计基准减去日常净支出就是消费盈余。退款抵减消费，已付预算支出只从基准扣一次。愿望单专项从自由预算预留，购买时按实际消费结算。平账只调整当天额度。剩余日均建议将含结转及额外收入的自由余额均摊至今天和月底之间的每一天。
               </p>
               <button className="text-btn" onClick={() => setHelp(false)}>
                 收起
@@ -262,6 +270,11 @@ function App() {
             />
           ) : page === 'history' ? (
             <History book={book} month={month} onEdit={setEditor} />
+          ) : management ? (
+            <Management key={page === 'saving' ? page : page + selected.slice(0, 7)}
+              section={page} book={book} date={selected} today={today}
+              save={update => store.mutate(b => update(fillDue(b)))} notify={notify}
+              onPay={payment => setEditor({ payment })} onEdit={setEditor} />
           ) : (
             <Settings
               onEdit={setEditor}
@@ -284,9 +297,12 @@ function App() {
           <LayoutDashboard size={19} />
           概览
         </button>
-        <button className="quick-add" onClick={add}>
-          <Plus size={19} />
-          记一笔
+        <button aria-current={management ? 'page' : undefined} onClick={() => goto('budget')}>
+          <WalletCards size={19} />
+          预算
+        </button>
+        <button className="quick-add" aria-label="记一笔" onClick={add}>
+          <Plus size={27} />
         </button>
         <button
           aria-current={page === 'history' ? 'page' : undefined}
@@ -295,13 +311,18 @@ function App() {
           <BookOpen size={19} />
           账单
         </button>
+        <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => goto('settings')}>
+          <Settings2 size={19} />
+          设置
+        </button>
       </nav>
       {editor && book && (
         <EntryEditor
           ledger={book}
           today={today}
           initialDate={page === 'history' && month !== today.slice(0, 7) ? month + '-01' : today}
-          entry={editor === 'new' ? undefined : editor}
+          entry={editor !== 'new' && 'type' in editor ? editor : undefined}
+          payment={editor !== 'new' && 'payment' in editor ? editor.payment : undefined}
           onSave={async (fn) => {
             await save(fn)
             notify('账本已更新')

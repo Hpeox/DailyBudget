@@ -1,6 +1,14 @@
 import Dexie, { liveQuery, type Table } from 'dexie'
 import { emptyLedger, type Ledger } from '../domain'
-import { canonical, fingerprint, mergeLedgers, parseLedger, validateLedger } from './snapshot'
+import {
+  canonical,
+  fingerprint,
+  hasRecords,
+  mergeLedgers,
+  parseLedger,
+  upgradeLedger,
+  validateLedger,
+} from './snapshot'
 
 export interface Account {
   id: string
@@ -27,10 +35,20 @@ export class LedgerStore extends Dexie {
         const existing = await tx.table('book').get('main')
         if (existing) await tx.table('local').put({ ...initialDevice(), dirty: true }, 'device')
       })
+    this.version(3)
+      .stores({ book: '', local: '' })
+      .upgrade(async (tx) => {
+        const book = tx.table('book')
+        const existing = await book.get('main')
+        if (existing !== undefined) await book.put(upgradeLedger(existing), 'main')
+      })
   }
 
   async read(): Promise<Ledger> {
-    return (await this.book.get('main')) ?? emptyLedger()
+    const book = await this.book.get('main')
+    if (book === undefined) return emptyLedger()
+    // Dexie may open a newer IndexedDB version. Fail closed before export or sync.
+    return upgradeLedger(book)
   }
   async device(): Promise<DeviceState> {
     return (await this.local.get('device')) ?? initialDevice()
@@ -71,10 +89,7 @@ export class LedgerStore extends Dexie {
       }
       if (account?.id === device.account?.id) return
       const book = await this.read()
-      const hasData = [book.entries, book.rules, book.configs, book.tags, book.adjustments].some(
-        (rows) => rows.length > 0,
-      )
-      await this.local.put({ account, lastSync: null, dirty: hasData }, 'device')
+      await this.local.put({ account, lastSync: null, dirty: hasRecords(book) }, 'device')
     })
   }
 

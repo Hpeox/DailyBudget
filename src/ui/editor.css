@@ -309,9 +309,14 @@
   accent-color: var(--accent);
 }
 .entry-sheet .entry-hint {
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 13px;
   margin-block: 6px;
+}
+.payment-impact {
+  display: block;
+  color: var(--accent);
 }
 .entry-sheet .entry-error,
 .entry-sheet .entry-delete,

@@ -16,6 +16,7 @@ export interface Entry extends Entity {
   ruleId?: string
   period?: string
   planned?: boolean
+  paymentFor?: string
 }
 
 export interface Tag extends Entity {
@@ -47,17 +48,64 @@ export interface Adjustment extends Entity {
   amount: number
 }
 
+/** Local creation and cancellation dates delimit the reservation. Payment lives on Entry. */
+export interface ExpensePlan extends Entity {
+  date: string
+  name: string
+  amount: number
+  tagIds: string[]
+  closedOn?: string
+}
+
+export type Wish = ExpensePlan
+
+/** Signed movement to a wish. A negative amount releases previously reserved funds. */
+export interface Transfer extends Entity {
+  date: string
+  wishId: string
+  amount: number
+}
+
+/** One LWW record per local day, including an empty mapping after clearing. */
+export interface Allocation extends Entity {
+  date: string
+  amounts: Record<string, number>
+}
+
+export interface BalanceSegment {
+  start: string
+  end: string
+  weekdays: boolean
+  amount: number
+  note: string
+  stopAfter: string
+}
+
+export interface BalancePlan extends Entity, Omit<BalanceSegment, 'stopAfter'> {
+  stopAfter?: string
+  history?: BalanceSegment[]
+}
+
 export interface Ledger {
-  schemaVersion: 1
+  schemaVersion: 2
   entries: Entry[]
   rules: Rule[]
   tags: Tag[]
   configs: BudgetConfig[]
   adjustments: Adjustment[]
+  plans: ExpensePlan[]
+  wishes: Wish[]
+  transfers: Transfer[]
+  allocations: Allocation[]
+  balances: BalancePlan[]
 }
 
 export function emptyLedger(): Ledger {
-  return { schemaVersion: 1, entries: [], rules: [], tags: [], configs: [], adjustments: [] }
+  return {
+    schemaVersion: 2,
+    entries: [], rules: [], tags: [], configs: [], adjustments: [],
+    plans: [], wishes: [], transfers: [], allocations: [], balances: [],
+  }
 }
 
 export function entity(id: string, now = new Date().toISOString()): Entity {

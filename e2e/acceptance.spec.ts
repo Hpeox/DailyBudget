@@ -315,12 +315,15 @@ test('从既有账本启动，月末释放预算，删除该期流水后重启�
     ],
   }
   // Put a pre-existing schemaVersion 1 ledger in this isolated browser profile.
-  await open(page)
   await page.goto('icon-192.png')
   await page.evaluate(
     (ledger) =>
       new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('cn.daily-budget.pwa.ledger')
+        const request = indexedDB.open('cn.daily-budget.pwa.ledger', 20)
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore('book')
+          request.result.createObjectStore('local')
+        }
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
           const db = request.result
@@ -336,7 +339,8 @@ test('从既有账本启动，月末释放预算，删除该期流水后重启�
           }
         }
       }),
-    book,
+    { schemaVersion: 1, entries: book.entries, rules: book.rules, tags: book.tags,
+      configs: book.configs, adjustments: book.adjustments },
   )
   await page.clock.setFixedTime(new Date('2026-12-30T04:00:00Z'))
   await page.goto('./')

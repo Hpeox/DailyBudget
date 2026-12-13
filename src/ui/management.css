@@ -1,0 +1,212 @@
+.management {
+  max-width: 850px;
+  overflow-wrap: anywhere;
+}
+.project-list, .savings-sheet {
+  padding: 18px 24px;
+}
+.project-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.project-totals dt, .project-detail, .project-help, .project-empty,
+.savings-sheet header p, .saving-step label, .savings-footer div {
+  color: var(--muted);
+  font-size: 13px;
+}
+.project-totals dd {
+  font-weight: 600;
+  font-size: 19px;
+  margin-top: 3px;
+}
+.project-empty {
+  padding: 36px 0;
+  text-align: center;
+}
+.project-help {
+  margin-bottom: 14px;
+}
+.project-row {
+  padding-block: 17px 12px;
+  border-top: 1px solid var(--line);
+}
+.project-row h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.project-row .section-head > span {
+  color: var(--accent);
+  text-align: end;
+  font-size: 13px;
+}
+.project-detail {
+  margin-block: 5px;
+}
+.project-row .form-actions:not(:empty) {
+  margin-top: 12px;
+  gap: 6px;
+}
+.project-row .secondary {
+  font-size: 13px;
+  padding-inline: 13px;
+}
+.save-link, .save-back {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+.save-link {
+  border-radius: 9px;
+  padding: 12px;
+  background: var(--accent-bg);
+}
+.save-link span {
+  margin-left: auto;
+  font-size: 13px;
+}
+.save-back {
+  width: fit-content;
+  margin-top: -12px;
+}
+.project-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 28px);
+  padding: 18px 21px 22px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  color: var(--text);
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.project-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.project-dialog form, .project-dialog label {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.project-dialog label, .project-dialog p {
+  color: var(--muted);
+  gap: 6px;
+  font-size: 13px;
+}
+.project-dialog input {
+  color: var(--text);
+  font-size: 16px;
+}
+.project-dialog [role=alert], .management [role=alert], .project-row .section-head span.negative {
+  color: var(--danger);
+}
+.project-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.project-tags:empty { display: none; }
+.project-tags button {
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: var(--surface);
+}
+.project-tags button[aria-pressed=true] {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.savings-sheet header {
+  padding-block: 4px 19px;
+}
+.savings-sheet header strong {
+  display: block;
+  font-size: 32px;
+  letter-spacing: -.035em;
+}
+.savings-sheet header h2 {
+  color: var(--accent);
+  font-size: 14px;
+}
+.savings-track {
+  display: flex;
+  background: var(--line);
+  height: 5px;
+  border-radius: 5px;
+  margin: 11px 0 14px;
+  overflow: hidden;
+}
+.savings-track span {
+  flex-shrink: 0;
+  background: var(--dim);
+}
+.savings-track span + span {
+  background: var(--accent);
+}
+.saving-step {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(62px, 100px) auto;
+  align-items: center;
+  gap: 6px;
+}
+.saving-step button, .saving-step input {
+  border-radius: 8px;
+  min-height: 44px;
+}
+.saving-step button {
+  background: var(--surface);
+  color: var(--accent);
+  min-width: 48px;
+}
+.saving-step input {
+  text-align: center;
+  padding: 6px;
+  font-size: 16px;
+  scroll-margin-block: 100px 170px;
+}
+.savings-footer {
+  position: sticky;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: 12px 18px;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 5px 20px #0001;
+}
+.savings-footer p {
+  flex-basis: 100%;
+}
+.savings-footer strong {
+  color: var(--text);
+  display: block;
+  font-size: 18px;
+}
+.savings-footer button {
+  min-width: 116px;
+  min-height: 44px;
+}
+@media(max-width:760px) {
+  .project-list, .savings-sheet {
+    padding: 12px 15px;
+  }
+  .project-totals dt, .project-help {
+    font-size: 12px;
+  }
+  .project-totals dd {
+    font-size: clamp(14px, 3.95vw, 18px);
+  }
+  .savings-footer {
+    bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+  .savings-sheet .section-head {
+    flex-wrap: wrap;
+  }
+}

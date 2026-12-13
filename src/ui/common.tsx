@@ -107,6 +107,7 @@ export function EntryRow({
           {[
             showDate ? e.date.slice(5).replace('-', '/') : typeName[e.type],
             e.planned ? '计划收入' : '',
+            e.paymentFor && (e.paymentFor.startsWith('plan:') ? '预算支出' : '愿望单'),
             ...tags,
           ]
             .filter(Boolean)

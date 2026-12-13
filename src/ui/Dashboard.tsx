@@ -24,7 +24,7 @@ function surplusTicks(values: number[]) {
   return Array.from({ length: top - bottom + 1 }, (_, i) => (top - i) * step)
 }
 
-function Trend({ book, date }: { book: Ledger; date: string }) {
+function Trend({ book, date, hasPlans }: { book: Ledger; date: string; hasPlans: boolean }) {
   const rows = trendFor(book, date)
   const last = rows[rows.length - 1]
   const days = daysInMonth(date.slice(0, 7))
@@ -50,7 +50,7 @@ function Trend({ book, date }: { book: Ledger; date: string }) {
       </div>
       <dl className="chart-totals">
         <div>
-          <dt>累计净支出</dt>
+          <dt>{hasPlans ? '日常净支出' : '累计净支出'}</dt>
           <dd>
             {last.netSpent < 0 ? '−¥' : '¥'}
             {formatMoney(Math.abs(last.netSpent))}
@@ -105,7 +105,7 @@ function Trend({ book, date }: { book: Ledger; date: string }) {
           </div>
         </div>
       </div>
-      <p className="chart-note">按日累计的生效预算减净支出，退款抵减支出。</p>
+      <p className="chart-note">{hasPlans ? '预算支出已从基准扣除，曲线只减日常净支出。' : '按日累计的生效预算减净支出，退款抵减支出。'}</p>
     </section>
   )
 }
@@ -132,9 +132,22 @@ export function Dashboard({
       .filter((e) => e.date <= date)
       .slice(0, 4)
   const past = date !== today
+  const paid = m.regularBase - m.base - m.reserved
+  const breakdown: [string, number][] = [['已生效月预算', m.regularBase]]
+  if (m.reserved) breakdown.push(['预算支出 · 待付', m.reserved])
+  if (paid) breakdown.push(['预算支出 · 已付', paid])
+  if (m.base !== m.regularBase) breakdown.push(['日常月基准', m.base])
+  if (m.deduction) breakdown.push(['当日平账扣减', m.deduction])
+  if (m.earmarked) breakdown.push(['愿望单专项', m.earmarked])
+  breakdown.push(
+    ['原始期初结转', m.carry],
+    ['额外收入', m.extraIncome],
+    ['本月退款（已抵支出）', m.refunds],
+    ['收入流水合计', m.actualIncome],
+  )
   const stats: [[string, number], [string, number], [string, number], [string, number]] = [
     ['基准日均预算', m.dailyBase],
-    [past ? '月末当日基准剩余' : '今日基准剩余额度', m.todayRemaining],
+    [m.deduction ? '平账后当日剩余' : past ? '月末当日基准剩余' : '今日基准剩余额度', m.todayRemaining],
     [past ? '期末余额' : '当月剩余总预算', m.remaining],
     ['额外收入', m.extraIncome],
   ]
@@ -168,7 +181,7 @@ export function Dashboard({
             </div>
             <span className={'balance-status ' + (m.available < 0 ? 'negative' : '')}>
               <i />
-              {m.available < 0 ? '累计超支' : '含当日基准额度'}
+              {m.base < 0 ? '日常预算为负' : m.available < 0 ? '累计超支' : '含当日基准额度'}
             </span>
           </div>
           <div className="suggested">
@@ -200,8 +213,8 @@ export function Dashboard({
         </div>
       </section>
       <div className="dashboard-secondary">
-        <Trend book={book} date={date} />
-        <section className="panel breakdown">
+        <Trend book={book} date={date} hasPlans={m.base !== m.regularBase} />
+        <section className={'panel breakdown' + (breakdown.length > 5 ? ' compact' : '')}>
           <div className="section-head">
             <h2>
               <CornerDownRight size={18} />
@@ -210,17 +223,11 @@ export function Dashboard({
             <span className="caption">{monthText(month)}</span>
           </div>
           <dl>
-            {[
-              ['已生效月预算', m.base],
-              ['期初结转', m.carry],
-              ['额外收入', m.extraIncome],
-              ['本月退款（已抵支出）', m.refunds],
-              ['收入流水合计', m.actualIncome],
-            ].map(([k, v]) => (
+            {breakdown.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>
-                  <Money value={Number(v)} />
+                  <Money value={v} />
                 </dd>
               </div>
             ))}

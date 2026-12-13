@@ -1,6 +1,6 @@
 import { dueEntries, emptyLedger, todayLocal, type Ledger } from '../domain'
 import type { LedgerStore } from './database'
-import { fingerprint, mergeLedgers, parseLedger } from './snapshot'
+import { fingerprint, mergeLedgers, parseSnapshot } from './snapshot'
 
 export interface RemoteFile {
   id: string
@@ -27,18 +27,18 @@ export async function synchronize(db: LedgerStore, drive: Drive, accountId: stri
       if ((await db.device()).account?.id !== accountId)
         throw new Error('Google 账号未绑定或已切换。')
       const files = (await drive.list()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      let primary: Ledger | null = null
+      let primary: ReturnType<typeof parseSnapshot> | undefined
       // Preserve and merge every same-name file, including simultaneous first-time uploads.
       // Write the stable primary only; never delete the other copies.
       for (const file of files) {
-        const book = parseLedger(await drive.read(file.id))
-        primary ??= book
-        gathered = mergeLedgers(gathered, book)
+        const snapshot = parseSnapshot(await drive.read(file.id))
+        primary ??= snapshot
+        gathered = mergeLedgers(gathered, snapshot.book)
       }
       const upload = mergeLedgers(gathered, await db.read())
       upload.entries = upload.entries.concat(dueEntries(upload, todayLocal()))
       if (inventory(await drive.list()) !== inventory(files)) continue
-      if (!primary || fingerprint(primary) !== fingerprint(upload)) {
+      if (!primary || primary.upgraded || fingerprint(primary.book) !== fingerprint(upload)) {
         const written = await drive.write(files[0]?.id ?? null, upload)
         const expected = [written, ...files.slice(1)]
         if (inventory(await drive.list()) !== inventory(expected)) {

@@ -1,7 +1,16 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { emptyLedger, entity, ruleRevisionId, type Entry, type Ledger } from '../domain'
+import {
+  budgetAt,
+  emptyLedger,
+  entity,
+  ruleRevisionId,
+  savingsAt,
+  transferFunds,
+  type Entry,
+  type Ledger,
+} from '../domain'
 import { LedgerStore } from './database'
 import { fingerprint, mergeLedgers, parseLedger } from './snapshot'
 import { synchronize, type Drive, type RemoteFile } from './sync'
@@ -46,6 +55,53 @@ const put = (db: LedgerStore, entry: Entry) =>
     entries: [...book.entries.filter((e) => e.id !== entry.id), entry],
   }))
 
+function legacyBook() {
+  return {
+    schemaVersion: 1,
+    entries: [expense('e'), { ...expense('old'), deleted: true }],
+    tags: [{ ...entity('tag', time), name: '交通', deleted: true }],
+    configs: [{ ...entity('budget', time), startMonth: '2026-01', openingBalance: -100 }],
+    adjustments: [{ ...entity('2026-01', time), month: '2026-01', amount: 60 }],
+    rules: [{
+      ...entity(ruleRevisionId('salary', '2026-01'), time),
+      planned: true,
+      type: 'income',
+      enabled: false,
+      ruleId: 'salary',
+      effectiveMonth: '2026-01',
+      amount: 50,
+      day: 'last',
+      note: '',
+      tagIds: [],
+    }],
+  }
+}
+
+const date = '2026-01-10'
+const wish = { ...entity('wish:a', time), date, name: '书', amount: 10000, tagIds: [] }
+const plan = { ...wish, id: 'plan:a', name: '交通' }
+const allocation = { ...entity('allocation:' + date, time), date, amounts: { [wish.id]: 3000 } }
+const payment = (paymentFor: string) => ({ ...expense('payment:' + paymentFor), paymentFor })
+const balance = {
+  ...entity('balance:a', time),
+  start: '2026-01-09', end: '2026-01-12', amount: 10000, note: '', weekdays: true,
+  history: [{
+    start: '2026-01-01', end: '2026-01-31', amount: 15000, note: '上期',
+    weekdays: false, stopAfter: '2026-01-08',
+  }],
+}
+function managedBook(): Ledger {
+  return {
+    ...emptyLedger(),
+    configs: [{ ...entity('budget', time), startMonth: '2026-01', openingBalance: 50000 }],
+    wishes: [wish, { ...wish, id: 'wish:b' }],
+    plans: [plan],
+    balances: [balance],
+    transfers: [{ ...entity('t', time), date, wishId: wish.id, amount: 500 }],
+    allocations: [allocation],
+  }
+}
+
 describe('按用户操作执行的完整同步', () => {
   let a: LedgerStore
   let b: LedgerStore
@@ -60,6 +116,76 @@ describe('按用户操作执行的完整同步', () => {
   afterEach(async () => {
     await a.delete()
     await b.delete()
+  })
+
+  it('v1 云端完整升级一次，任一同名文件来自未来版本时停止上传', async () => {
+    const legacy = legacyBook()
+    drive.files.set('a', { json: JSON.stringify(legacy), version: 1 })
+    await synchronize(a, drive, account.id)
+    const upgraded = { ...emptyLedger(), ...legacy, schemaVersion: 2 }
+    expect(await a.read()).toEqual(upgraded)
+    expect(JSON.parse(await drive.read('a'))).toEqual(upgraded)
+    await synchronize(a, drive, account.id)
+    expect(drive.writes).toBe(1)
+    const unknown = JSON.stringify({ ...upgraded, schemaVersion: 3 })
+    drive.files.set('z', { json: unknown, version: 1 })
+    await put(a, expense('local'))
+    await expect(synchronize(a, drive, account.id)).rejects.toThrow('版本')
+    expect(drive.writes).toBe(1)
+    expect(await drive.read('z')).toBe(unknown)
+    expect((await a.device()).dirty).toBe(true)
+    expect((await a.read()).entries).toContainEqual(expense('local'))
+  })
+
+  it('本地账本版本超前时拒绝写入并保留远端', async () => {
+    const future = { ...managedBook(), schemaVersion: 3 }
+    await a.table('book').put(future, 'main')
+    drive.files.set('a', { json: JSON.stringify(legacyBook()), version: 1 })
+    await expect(synchronize(a, drive, account.id)).rejects.toThrow('版本')
+    await expect(a.importJSON(JSON.stringify(emptyLedger()))).rejects.toThrow('版本')
+    expect(await a.table('book').get('main')).toEqual(future)
+    expect(drive.writes).toBe(0)
+  })
+
+  it('合并产生失联付款时拒绝上传，保留两端记录', async () => {
+    const remote = managedBook()
+    remote.plans[0] = { ...plan, updatedAt: later, deleted: true }
+    const local = { ...managedBook(), entries: [payment(plan.id)] }
+    await a.mutate(() => local)
+    drive.files.set('a', { json: JSON.stringify(remote), version: 1 })
+    await expect(synchronize(a, drive, account.id)).rejects.toThrow('关联付款')
+    expect(drive.writes).toBe(0)
+    expect(await a.read()).toEqual(local)
+    expect((await a.device()).dirty).toBe(true)
+    expect(parseLedger(await drive.read('a'))).toEqual(remote)
+  })
+
+  it('同日异端分配整份覆盖，清零传播，失败后重试不复制划转与支付', async () => {
+    const initial = managedBook()
+    const paymentA = payment(wish.id)
+    const paymentB = { ...paymentA, amount: 3200, updatedAt: later }
+    const allocationB = { ...allocation, amounts: { 'wish:b': 3000 }, updatedAt: later }
+    await a.mutate(() => ({ ...initial, entries: [paymentA] }))
+    await b.mutate(() => ({ ...initial, entries: [paymentB], allocations: [allocationB] }))
+    await synchronize(a, drive, account.id)
+    drive.beforeWrite = async () => { throw Error('offline') }
+    await expect(synchronize(b, drive, account.id)).rejects.toThrow('offline')
+    expect((await b.read()).entries).toEqual([paymentB])
+    drive.beforeWrite = undefined
+    await synchronize(b, drive, account.id)
+    await synchronize(a, drive, account.id)
+    const merged = await a.read()
+    expect(merged.allocations).toEqual([allocationB])
+    expect(merged.entries).toEqual([paymentB])
+    expect(merged.transfers).toEqual(initial.transfers)
+    expect(merged.balances).toEqual(initial.balances)
+    expect(budgetAt(merged, date).remaining).toBe(50000 - 10000 - 3200 - 3000)
+    const cleared = { ...allocation, amounts: {}, updatedAt: '2026-07-01T00:00:00.000Z' }
+    await a.mutate((book) => ({ ...book, allocations: [cleared] }))
+    await synchronize(a, drive, account.id)
+    await synchronize(b, drive, account.id)
+    expect((await b.read()).allocations).toEqual([cleared])
+    expect(budgetAt(await b.read(), date).remaining).toBe(50000 - 10000 - 3200)
   })
 
   it('A 新建文件、B 恢复并修改、A 再同步；同金额不同 ID 均保留，重复同步不重传', async () => {
@@ -206,7 +332,7 @@ describe('备份、合并与数据库升级', () => {
       expect(fingerprint(await b.read())).toBe(fingerprint(original))
       for (const input of [
         '{',
-        JSON.stringify({ ...original, schemaVersion: 2 }),
+        JSON.stringify({ ...original, schemaVersion: 3 }),
         JSON.stringify({ ...original, entries: [...original.entries, ...original.entries] }),
         JSON.stringify({ ...original, entries: [{ ...expense('bad'), date: '2026-02-31' }] }),
         JSON.stringify({ ...original, entries: [{ ...expense('bad'), amount: -1 }] }),
@@ -224,18 +350,180 @@ describe('备份、合并与数据库升级', () => {
       await b.delete()
     }
   })
-  it('从 Dexie v1 打开 v2，已有账本保持完整并标记待同步', async () => {
+  it('从 Dexie v1 直接打开 v3，已有账本保持完整并标记待同步', async () => {
     const name = 'migration-' + crypto.randomUUID()
     const old = new Dexie(name)
     old.version(1).stores({ book: '' })
-    await old.table('book').put(allEntities(), 'main')
+    await old.table('book').put(legacyBook(), 'main')
     old.close()
     const current = new LedgerStore(name)
     try {
-      expect(await current.read()).toEqual(allEntities())
+      expect(await current.read()).toEqual({ ...emptyLedger(), ...legacyBook(), schemaVersion: 2 })
       expect(await current.device()).toEqual({ account: null, lastSync: null, dirty: true })
     } finally {
       await current.delete()
     }
+  })
+
+  it('Dexie v2 升级与 v1 文件导入结果一致，保留登录、时间和同步状态', async () => {
+    const name = 'migration-' + crypto.randomUUID()
+    const old = new Dexie(name)
+    old.version(2).stores({ book: '', local: '' })
+    const device = { account, dirty: false, lastSync: later }
+    await old.table('book').put(legacyBook(), 'main')
+    await old.table('local').put(device, 'device')
+    old.close()
+    const current = new LedgerStore(name)
+    const imported = makeStore()
+    try {
+      await imported.importJSON(JSON.stringify(legacyBook()))
+      const upgraded = { ...emptyLedger(), ...legacyBook(), schemaVersion: 2 }
+      expect(await imported.read()).toEqual(upgraded)
+      expect(await current.read()).toEqual(upgraded)
+      expect(await current.table('book').get('main')).toEqual(upgraded)
+      expect(await current.device()).toEqual(device)
+      expect(JSON.parse(await current.exportJSON())).toEqual(upgraded)
+    } finally {
+      await current.delete()
+      await imported.delete()
+    }
+  })
+
+  it('只含愿望的新账本也标为待同步，往返导出保留付款、划回和平账历史', async () => {
+    const db = makeStore()
+    try {
+      await db.mutate((book) => ({ ...book, wishes: [wish] }))
+      await db.bind(account)
+      expect((await db.device()).dirty).toBe(true)
+      const book = managedBook()
+      book.entries.push(payment(plan.id), { ...payment(wish.id), deleted: true })
+      book.transfers.push({ ...book.transfers[0], id: 'returned', amount: -200 })
+      await db.mutate(() => book)
+      const raw = await db.exportJSON()
+      expect(parseLedger(raw)).toEqual(book)
+      expect(raw).not.toContain(account.email)
+      await db.importJSON(raw)
+      expect(fingerprint(await db.read())).toEqual(fingerprint(book))
+    } finally {
+      await db.delete()
+    }
+  })
+
+  it('拒绝伪装为 v1 的扩展字段、缺失集合、错误日期、失联资金与伪造付款', () => {
+    const old = legacyBook()
+    const book = managedBook()
+    for (const invalid of [
+      { ...old, tags: undefined },
+      { ...old, plans: [] },
+      { ...old, entries: [payment(wish.id)] },
+      { ...book, balances: undefined },
+      { ...book, wishes: [{ ...wish, closedOn: '2026-01-01' }] },
+      { ...book, plans: [{ ...plan, amount: 1.2 }] },
+      { ...book, transfers: [{ ...book.transfers[0], amount: 0 }] },
+      { ...book, transfers: [{ ...book.transfers[0], wishId: 'wish:missing' }] },
+      { ...book, allocations: [{ ...allocation, id: 'random' }] },
+      { ...book, allocations: [{ ...allocation, amounts: { 'wish:missing': 500 } }] },
+      { ...book, allocations: [{ ...allocation, amounts: { [wish.id]: -100 } }] },
+      { ...book, allocations: [{ ...allocation, amounts: { [wish.id]: 1.5 } }] },
+      { ...book, balances: [{ ...balance, start: '2026-01-10', end: '2026-01-11' }] },
+      { ...book, balances: [{ ...balance, start: '2026-01-08' }] },
+      { ...book, balances: [{ ...balance, history: [{ ...balance.history[0], extra: 1 }] }] },
+      { ...book, entries: [{ ...payment(plan.id), date: '2026-02-01' }] },
+      { ...book, entries: [{ ...payment(wish.id), date: '2026-01-01' }] },
+      { ...book, entries: [{ ...payment(wish.id), type: 'refund' }] },
+      { ...book, entries: [{ ...payment(wish.id), id: 'random' }] },
+      { ...book, entries: [payment('wish:missing')] },
+    ]) expect(() => parseLedger(JSON.stringify(invalid))).toThrow()
+  })
+
+  it('同日分配时间戳相同也只保留一个确定版本，普通划转按各自 ID 保留', () => {
+    const left = managedBook()
+    const right = managedBook()
+    right.allocations[0] = { ...allocation, amounts: { 'wish:b': 2000, [wish.id]: 1000 } }
+    right.transfers[0] = { ...right.transfers[0], id: 't2' }
+    const result = mergeLedgers(left, right)
+    expect(result).toEqual(mergeLedgers(right, left))
+    expect(result.allocations).toHaveLength(1)
+    expect([left.allocations, right.allocations]).toContainEqual(result.allocations)
+    expect(result.transfers).toHaveLength(2)
+    expect(budgetAt(result, date).remaining).toBe(50000 - 10000 - 1000 - 3000)
+  })
+
+  it('双端分别用尽额度后保留两笔资金，限制新增；并发划回不透支或抵扣后续划转', () => {
+    const base = managedBook()
+    base.configs[0].openingBalance = 15000
+    base.allocations = []
+    base.transfers = []
+    const a = transferFunds(base, wish.id, 5000, date, date, 'a')
+    const b = transferFunds(base, 'wish:b', 5000, date, date, 'b')
+    const result = mergeLedgers(a, b)
+    expect(result.transfers).toHaveLength(2)
+    expect(budgetAt(result, date).remaining).toBe(-5000)
+    expect(savingsAt(result, date).overLimit).toBe(true)
+    expect(() => transferFunds(result, wish.id, 1, date, date, 'extra')).toThrow()
+    const releaseA = transferFunds(result, wish.id, -5000, date, date, 'return-a')
+    const releaseB = transferFunds(result, wish.id, -5000, date, date, 'return-b')
+    const resolved = mergeLedgers(releaseA, releaseB)
+    expect(budgetAt(resolved, date).remaining).toBe(0)
+    expect(savingsAt(resolved, date).wishes.find(row => row.wish.id === wish.id)?.conflict).toBe(true)
+    const freed = transferFunds(resolved, 'wish:b', -1000, date, date, 'return-c')
+    const next = transferFunds(freed, wish.id, 1000, date, date, 'new')
+    expect(budgetAt(next, date).remaining).toBe(0)
+  })
+
+  it('两端各确认一次相同的计划与愿望，按确定性编号只结算一次', () => {
+    const left = managedBook()
+    const right = managedBook()
+    left.entries = [payment(plan.id), payment(wish.id)]
+    right.entries = left.entries.map(row => ({ ...row, amount: 2000, updatedAt: later }))
+    const merged = mergeLedgers(left, right)
+    expect(merged).toEqual(mergeLedgers(right, left))
+    expect(merged.entries).toEqual(right.entries)
+    expect(budgetAt(merged, date)).toMatchObject({
+      remaining: 46000, reserved: 0, earmarked: 0, netSpent: 4000,
+    })
+  })
+
+  it('确认与取消竞争时保留实付；编辑与删除竞争时仅由一笔付款决定是否预留', () => {
+    const left = managedBook()
+    left.entries = [payment(plan.id), payment(wish.id)]
+    const cancelled = managedBook()
+    cancelled.plans[0] = { ...plan, closedOn: date, updatedAt: later }
+    cancelled.wishes[0] = { ...wish, closedOn: date, updatedAt: later }
+    const paid = mergeLedgers(left, cancelled)
+    expect(paid).toEqual(mergeLedgers(cancelled, left))
+    expect(paid.entries).toEqual(left.entries)
+    expect(budgetAt(paid, date).remaining).toBe(50000 - 1350 - 1350)
+
+    const edited = { ...left, entries: left.entries.map(e => ({ ...e, amount: 2000, updatedAt: later })) }
+    const deleted = { ...left, entries: left.entries.map(e => ({ ...e, deleted: true, updatedAt: later })) }
+    const result = mergeLedgers(edited, deleted)
+    expect(result).toEqual(mergeLedgers(deleted, edited))
+    expect(result.entries).toEqual(deleted.entries)
+    expect(budgetAt(result, date).remaining).toBe(50000 - 10000 - 3500)
+    expect(mergeLedgers(result, left)).toEqual(result)
+  })
+
+  it('解除关联后过时的目标编辑不会重新冻结，非法删除冲突停止合并', () => {
+    const left = managedBook()
+    left.entries = [expense('payment:' + plan.id)]
+    left.plans[0] = { ...plan, closedOn: date }
+    const right = managedBook()
+    right.plans[0] = { ...plan, updatedAt: later, amount: 20000 }
+    const merged = mergeLedgers(left, right)
+    expect(merged.plans[0].closedOn).toBe(date)
+    expect(budgetAt(merged, date).remaining).toBe(50000 - 1350 - 3500)
+    const paid = { ...managedBook(), entries: [payment(plan.id)] }
+    right.plans[0].deleted = true
+    expect(() => mergeLedgers(paid, right)).toThrow('关联付款')
+  })
+
+  it('旧流水编号碰巧与新付款相同时保留原始数据并阻止覆盖', () => {
+    const original = expense('payment:' + wish.id)
+    const legacy = parseLedger(JSON.stringify({ ...legacyBook(), entries: [original] }))
+    expect(legacy.entries).toEqual([original])
+    const paid = { ...managedBook(), entries: [{ ...payment(wish.id), updatedAt: later }] }
+    expect(() => mergeLedgers(legacy, paid)).toThrow('付款编号')
+    expect(() => mergeLedgers(paid, legacy)).toThrow('付款编号')
   })
 })
