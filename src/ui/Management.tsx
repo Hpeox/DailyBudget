@@ -7,7 +7,7 @@ import {
 import { assertTarget, detachPayment, saveTarget } from '../domain/targets'
 import { Money } from './common'
 import { BalancePlans } from './BalancePlans'
-import { Savings, Progress } from './Savings'
+import { Savings, Progress, WishlistProgress } from './Savings'
 import './management.css'
 
 export interface ManagementProps {
@@ -182,6 +182,7 @@ function Projects(props: ManagementProps) {
             <strong>主动攒钱</strong><span>可分配 ¥{formatMoney(caps.savingCap)}</span><ArrowRight size={16} />
           </a>
         )}
+        {!isPlan && <WishlistProgress wishes={caps.wishes} />}
         {metrics.base < 0 && <p className="negative">日常月基准为负，请检查预算支出和已释放收入。</p>}
         {!isPlan && caps.overLimit && <p className="negative">已攒资金超出当前限额，请先减少分配或划回资金。</p>}
         {!states.length && <p className="project-empty">{isPlan ? '本月还没有预算支出' : '还没有愿望项目'}</p>}

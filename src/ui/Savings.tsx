@@ -19,6 +19,31 @@ export function Progress({ original, added, target }: {
   )
 }
 
+const percent = new Intl.NumberFormat('zh-CN', {
+  style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1,
+})
+
+export function WishlistProgress({ wishes }: { wishes: ReturnType<typeof savingsAt>['wishes'] }) {
+  let saved = 0
+  let target = 0
+  for (const row of wishes) {
+    if (row.closed || row.payment) continue
+    saved += row.saved
+    target += row.wish.amount
+  }
+  if (!target) return null
+  return (
+    <div className="wishlist-progress" aria-live="polite">
+      <div className="section-head">
+        <strong>总体进度</strong>
+        <span>¥{formatMoney(saved)} / ¥{formatMoney(target)}</span>
+        <strong>{percent.format(saved / target)}</strong>
+      </div>
+      <Progress original={saved} added={0} target={target} />
+    </div>
+  )
+}
+
 const inputValue = (amount: number) => formatMoney(amount).replaceAll(',', '').replace(/\.00$/, '')
 
 export function Savings({ book, today, save, notify }: ManagementProps) {

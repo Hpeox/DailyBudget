@@ -129,6 +129,7 @@ function App() {
     overviewMonth === today.slice(0, 7) ? today : overviewMonth + '-' + daysInMonth(overviewMonth)
   const management = page === 'wishlist' || page === 'saving' || page === 'balancing' || page === 'budget'
   const active = destinations.find((n) => n.id === (management ? 'budget' : page))!
+  const showMonthPicker = page !== 'settings' && page !== 'saving'
   const goto = (p: Page) => {
     setEditor(null)
     navigate(p)
@@ -137,19 +138,19 @@ function App() {
     <>
       <div className="page-heading">
         <div>
-          {page === 'overview' && (
+          {showMonthPicker && (
             <div className="eyebrow">
               {new Intl.DateTimeFormat('zh-CN', {
                 month: 'long',
                 day: 'numeric',
                 weekday: 'long',
-              }).format(new Date(selected + 'T12:00:00'))}
+              }).format(new Date(today + 'T12:00:00'))}
             </div>
           )}
           <h1>{page === 'saving' ? '主动攒钱' : active.label}</h1>
         </div>
         <div className="heading-actions">
-          {page !== 'settings' && page !== 'saving' && (
+          {showMonthPicker && (
             <MonthPicker
               month={page === 'history' ? month : overviewMonth}
               setMonth={setMonth}

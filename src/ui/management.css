@@ -171,8 +171,24 @@
   flex-shrink: 0;
   background: var(--dim);
 }
-.savings-track span + span {
+.savings-track span + span,
+.wishlist-progress .savings-track span {
   background: var(--accent);
+}
+.wishlist-progress .section-head {
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.wishlist-progress .section-head span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.wishlist-progress strong:last-child {
+  color: var(--accent);
+}
+.wishlist-progress .savings-track {
+  margin-top: 7px;
 }
 .saving-step {
   display: grid;

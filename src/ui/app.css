@@ -3,6 +3,7 @@
 }
 :root {
   color-scheme: dark;
+  scrollbar-gutter: stable;
   --bg: #17181b;
   --sidebar: #131416;
   --panel: #1d1e22;
@@ -342,6 +343,10 @@ main {
   background: var(--panel);
   white-space: nowrap;
   font-size: 13px;
+}
+.month-select span {
+  min-inline-size: calc(6ch + 3em);
+  text-align: center;
 }
 .month-select input {
   position: absolute;

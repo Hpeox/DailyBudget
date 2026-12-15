@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   emptyLedger,
@@ -24,6 +24,7 @@ async function open(page: Page) {
 async function navigate(page: Page, name: string) {
   const short: Record<string, string> = {
     预算概览: '概览',
+    预算管理: '预算',
     历史账单: '账单',
     应用设置: '打开应用设置',
   }
@@ -611,6 +612,44 @@ function example(): Ledger {
   return book
 }
 
+async function mergeWishes(page: Page, book: Ledger) {
+  await dataTab(page)
+  acceptImport(page)
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'wishes.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)),
+  })
+  await finishImport(page)
+  await btn(page, '关闭提示').click()
+}
+
+test('合并后愿望超额保留真实比例，进度条不溢出', async ({ page }) => {
+  await open(page)
+  const book = example()
+  const date = '2026-12-01'
+  book.wishes.push({ ...entity('wish:bike'), name: '单车', date, amount: 10000, tagIds: [] })
+  for (const id of ['phone', 'desktop']) {
+    book.transfers = [{ ...entity(id), wishId: 'wish:bike', date, amount: 6000 }]
+    await mergeWishes(page, book)
+  }
+  await navigate(page, '预算管理')
+  await btn(page, '愿望单').click()
+  const progress = page.locator('.wishlist-progress')
+  await expect(progress.locator('.section-head > *')).toHaveText(['总体进度', '¥120.00 / ¥100.00', '120.0%'])
+  const bar = progress.locator('.savings-track')
+  expect((await bar.locator('span').first().boundingBox())!.width).toBe((await bar.boundingBox())!.width)
+})
+
+async function headingLayout(page: Page, title: string) {
+  await expect(page.locator('.page-heading h1')).toHaveText(title)
+  await expect(page.locator('.eyebrow')).toHaveText('12月15日星期二')
+  return page.evaluate(() => ['.page-heading', '.eyebrow', 'h1', '.month-select', '.month-select input'].map(selector => {
+    const element = document.querySelector(selector)!
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const { fontSize, fontWeight, lineHeight, color, margin, padding } = getComputedStyle(element)
+    return { selector, x, y, width, height, fontSize, fontWeight, lineHeight, color, margin, padding }
+  }))
+}
+
 for (const mobile of [true, false]) {
   for (const theme of ['dark', 'light']) {
     const layout = mobile ? 'phone' : 'desktop'
@@ -623,6 +662,52 @@ for (const mobile of [true, false]) {
         deviceScaleFactor: 1,
         colorScheme: 'light',
       })
+      test('三页标题对齐、本地日期、月份限制与愿望单总体进度', async ({ page }, info) => {
+        await page.clock.setFixedTime(new Date('2026-12-14T16:30:00Z'))
+        await page.goto('./')
+        const book = example()
+        book.configs[0].startMonth = '2026-09'
+        const date = '2026-12-01'
+        book.wishes.push(
+          { ...entity('wish:trip'), name: '旅行', date, amount: 280000, tagIds: [] },
+          { ...entity('wish:books'), name: '书单', date, amount: 43000, tagIds: [] },
+        )
+        book.transfers.push({ ...entity('deposit'), wishId: 'wish:trip', date, amount: 85000 })
+        await mergeWishes(page, book)
+        await btn(page, '外观与应用').click()
+        await btn(page, theme === 'light' ? '浅色' : '深色').click()
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+        const picker = page.getByLabel('查看月份')
+        await navigate(page, '预算概览')
+        const baseline = await headingLayout(page, '预算概览')
+        for (const title of ['预算概览', '预算管理', '历史账单']) {
+          await navigate(page, title)
+          const layout = await headingLayout(page, title)
+          expect(layout).toEqual(baseline)
+          await writeFile(info.outputPath(title + '.json'), JSON.stringify(layout, null, 2))
+          await expect(picker).toHaveAttribute('min', '2026-09')
+          expect(await picker.getAttribute('max')).toBe(title === '历史账单' ? null : '2026-12')
+          await page.screenshot({ path: info.outputPath(title + '.png') })
+          await picker.fill('2026-09')
+          await expect(picker).toHaveValue('2026-09')
+          expect(await headingLayout(page, title)).toEqual(baseline)
+          await picker.fill('2026-12')
+        }
+        await picker.fill('2027-01')
+        await expect(picker).toHaveValue('2027-01')
+        await navigate(page, '预算管理')
+        await expect(picker).toHaveValue('2026-12')
+        expect(await headingLayout(page, '预算管理')).toEqual(baseline)
+        await btn(page, '愿望单').click()
+        const progress = page.locator('.wishlist-progress')
+        await expect(progress.locator('.section-head > *')).toHaveText(['总体进度', '¥850.00 / ¥3,230.00', '26.3%'])
+        const bar = progress.locator('.savings-track')
+        expect((await bar.locator('span').first().boundingBox())!.width / (await bar.boundingBox())!.width)
+          .toBeCloseTo(850 / 3230, 3)
+        await noOverflow(page)
+        await page.screenshot({ path: info.outputPath('愿望单.png') })
+      })
+
       test('首页、账单、AA、设置、主题持久化与长内容', async ({ page }) => {
         await open(page)
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
